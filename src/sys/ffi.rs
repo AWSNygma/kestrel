@@ -3,7 +3,9 @@
 //!
 //! Struct layouts were verified against the macOS 26 SDK with `offsetof`.
 
-#![allow(non_camel_case_types, dead_code)]
+// Raw bindings mirror C headers one-to-one; see the SDK headers named above
+// for field meanings rather than duplicating them here.
+#![allow(non_camel_case_types, dead_code, missing_docs)]
 
 use std::ffi::{c_char, c_int, c_void};
 

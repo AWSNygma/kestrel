@@ -228,11 +228,11 @@ impl GuiApp {
     }
 
     pub fn refresh_detail(&mut self, force: bool) {
-        if let Some(d) = &mut self.detail {
-            if force || d.fetched.elapsed() >= Duration::from_secs(2) {
-                d.data = kestrel::sys::detail::inspect(d.pid, d.env_revealed);
-                d.fetched = Instant::now();
-            }
+        if let Some(d) = &mut self.detail
+            && (force || d.fetched.elapsed() >= Duration::from_secs(2))
+        {
+            d.data = kestrel::sys::detail::inspect(d.pid, d.env_revealed);
+            d.fetched = Instant::now();
         }
     }
 
@@ -553,11 +553,10 @@ impl GuiApp {
                     );
                 }
             }
-            if let Some((text, err, at)) = &self.status {
-                if at.elapsed() < Duration::from_secs(6) {
+            if let Some((text, err, at)) = &self.status
+                && at.elapsed() < Duration::from_secs(6) {
                     ui.label(RichText::new(text).color(if *err { theme::CRIT } else { theme::OK }));
                 }
-            }
             if let Some(e) = &self.error {
                 ui.label(RichText::new(e).color(theme::CRIT));
             }
@@ -647,18 +646,19 @@ impl GuiApp {
             } else {
                 (cur + 1).min(self.rows.len() - 1)
             };
-            if let Some(snap) = self.snap.clone() {
-                if let Some(p) = snap.processes.get(self.rows[next].idx) {
-                    self.select(p.pid, p.start_time);
-                    self.scroll_to_selected = true;
-                }
+            if let Some(snap) = self.snap.clone()
+                && let Some(p) = snap.processes.get(self.rows[next].idx)
+            {
+                self.select(p.pid, p.start_time);
+                self.scroll_to_selected = true;
             }
         }
-        if del && self.pending.is_none() {
-            if let Some(p) = self.selected_process() {
-                let pid = p.pid;
-                self.ask_signal(pid, libc::SIGTERM, false);
-            }
+        if del
+            && self.pending.is_none()
+            && let Some(p) = self.selected_process()
+        {
+            let pid = p.pid;
+            self.ask_signal(pid, libc::SIGTERM, false);
         }
         if esc && self.pending.is_none() {
             if self.selected.is_some() {

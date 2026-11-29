@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use super::types::{Fan, Sensors, TierFreq};
 
+/// Background `sensors` thread that samples macmon once per interval and keeps
+/// the latest reading. Stops when dropped.
 pub struct SensorThread {
     latest: Arc<Mutex<Option<Sensors>>>,
     error: Arc<Mutex<Option<String>>>,
@@ -15,6 +17,8 @@ pub struct SensorThread {
 }
 
 impl SensorThread {
+    /// Start the thread. `interval_ms` is read each loop (clamped to 100..=60000 ms);
+    /// a panic inside macmon is caught and reported through [`error`](Self::error).
     pub fn spawn(interval_ms: Arc<AtomicU64>) -> Self {
         let latest = Arc::new(Mutex::new(None));
         let error = Arc::new(Mutex::new(None));
@@ -27,10 +31,10 @@ impl SensorThread {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     run(&l, &e, &s, &interval_ms)
                 }));
-                if result.is_err() {
-                    if let Ok(mut e) = e.lock() {
-                        *e = Some("sensor sampler crashed; power/temperature data disabled".into());
-                    }
+                if result.is_err()
+                    && let Ok(mut e) = e.lock()
+                {
+                    *e = Some("sensor sampler crashed; power/temperature data disabled".into());
                 }
             });
         Self {
@@ -40,10 +44,12 @@ impl SensorThread {
         }
     }
 
+    /// Most recent reading, or `None` before the first sample or if sensors are unavailable.
     pub fn latest(&self) -> Option<Sensors> {
         self.latest.lock().ok().and_then(|g| g.clone())
     }
 
+    /// Why sensor data stopped or never started, if it did.
     pub fn error(&self) -> Option<String> {
         self.error.lock().ok().and_then(|g| g.clone())
     }

@@ -9,55 +9,93 @@ use serde::Serialize;
 
 use super::ffi::{self, *};
 
+/// Type of an open file descriptor, from `proc_fdinfo.proc_fdtype`.
 #[derive(Debug, Clone, Serialize)]
 pub enum FdKind {
+    /// Vnode: a file, directory or device.
     File,
+    /// Socket of any family.
     Socket,
+    /// Pipe.
     Pipe,
+    /// Kqueue.
     Kqueue,
+    /// Any other type, with a short label such as "shm", "fsevents" or "type12".
     Other(String),
 }
 
+/// One open file descriptor of a process.
 #[derive(Debug, Clone, Serialize)]
 pub struct OpenFd {
+    /// File descriptor number.
     pub fd: i32,
+    /// Descriptor type.
     pub kind: FdKind,
+    /// File path, socket endpoints and TCP state, or a short label; "?" if the path
+    /// could not be read, empty for unknown types.
     pub description: String,
 }
 
+/// One thread of a process, from `proc_pidinfo(PROC_PIDTHREADINFO)`.
 #[derive(Debug, Clone, Serialize)]
 pub struct ThreadInfo {
+    /// Thread handle from `PROC_PIDLISTTHREADS`.
     pub id: u64,
+    /// Thread name (`pth_name`); empty if unnamed.
     pub name: String,
+    /// Recent CPU use in percent, where 100 = one full core, from `pth_cpu_usage`.
     pub cpu_pct: f32,
+    /// User-mode CPU time since the thread started, nanoseconds.
     pub user_ns: u64,
+    /// Kernel-mode CPU time since the thread started, nanoseconds.
     pub system_ns: u64,
+    /// "running", "stopped", "waiting", "uninterruptible", "halted" or "?".
     pub state: &'static str,
+    /// Current scheduling priority (`pth_curpri`).
     pub priority: i32,
 }
 
+/// CPU time since process start split by QoS class, in nanoseconds,
+/// from the `ri_cpu_time_qos_*` fields of `proc_pid_rusage`.
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct QosBreakdown {
+    /// CPU time at user-interactive QoS, nanoseconds.
     pub user_interactive_ns: u64,
+    /// CPU time at user-initiated QoS, nanoseconds.
     pub user_initiated_ns: u64,
+    /// CPU time at default QoS, nanoseconds.
     pub default_ns: u64,
+    /// CPU time at utility QoS, nanoseconds.
     pub utility_ns: u64,
+    /// CPU time at background QoS, nanoseconds.
     pub background_ns: u64,
+    /// CPU time at maintenance QoS, nanoseconds.
     pub maintenance_ns: u64,
+    /// CPU time at legacy QoS (threads without an explicit QoS), nanoseconds.
     pub legacy_ns: u64,
 }
 
+/// Detailed view of one process. Fields are empty or `None` when the process
+/// belongs to another user and kestrel is not running as root.
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ProcDetail {
+    /// Process ID.
     pub pid: i32,
+    /// Current working directory, from `PROC_PIDVNODEPATHINFO`.
     pub cwd: Option<String>,
+    /// Open file descriptors, at most 4096.
     pub fds: Vec<OpenFd>,
+    /// Threads, sorted by CPU use, highest first.
     pub threads: Vec<ThreadInfo>,
+    /// Environment as "KEY=value" strings from `KERN_PROCARGS2`; empty unless requested.
     pub env: Vec<String>,
+    /// CPU time by QoS class; `None` if `proc_pid_rusage` failed.
     pub qos: Option<QosBreakdown>,
+    /// Set when neither descriptors nor threads could be read (usually access denied).
     pub error: Option<String>,
 }
 
+/// Gather details for `pid`. Reads the environment only when `with_env` is true.
 pub fn inspect(pid: i32, with_env: bool) -> ProcDetail {
     let mut d = ProcDetail {
         pid,

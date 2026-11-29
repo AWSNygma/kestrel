@@ -6,11 +6,13 @@ use std::collections::HashMap;
 use super::iokit;
 use super::types::GpuStats;
 
+/// Reads GPU utilisation and per-process GPU time from IOAccelerator.
 pub struct GpuCollector {
     name: String,
 }
 
 impl GpuCollector {
+    /// Look up the GPU model name once; empty if no IOAccelerator is found.
     pub fn new() -> Self {
         let name = iokit::services("IOAccelerator")
             .first()

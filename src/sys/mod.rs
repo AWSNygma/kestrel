@@ -23,13 +23,20 @@ use std::time::{Duration, Instant};
 
 pub use types::*;
 
+/// Collector settings, normally taken from the command line.
 pub struct Options {
+    /// Sampling interval, milliseconds (clamped to 100..=60000 by [`CollectorHandle::spawn`]).
     pub interval_ms: u64,
+    /// Collect per-process network rates by running `nettop` from a background thread.
     pub per_process_net: bool,
+    /// Start the background thread that reads power, temperature and frequency sensors.
     pub sensors: bool,
 }
 
+/// Owns all sub-collectors and their previous-sample state; call [`Collector::sample`]
+/// repeatedly to get rates delta'd against the previous call.
 pub struct Collector {
+    /// Static machine information read once at construction.
     pub info: SystemInfo,
     cpu: system::CpuCollector,
     mem: system::MemCollector,
@@ -48,6 +55,8 @@ pub struct Collector {
 }
 
 impl Collector {
+    /// Build all sub-collectors. May spawn background sensor, `nettop` and `ps`
+    /// helpers; `interval` (milliseconds) is shared with them so they follow changes.
     pub fn new(opts: &Options, interval: Arc<AtomicU64>) -> Self {
         let info = system::system_info();
         Self {
@@ -90,7 +99,7 @@ impl Collector {
         });
 
         // Battery and power assertions change slowly; read them every 5th sample.
-        if self.battery_tick % 5 == 0 {
+        if self.battery_tick.is_multiple_of(5) {
             self.battery = guard("battery", &mut warnings, battery::sample);
             self.assertions = guard("power assertions", &mut warnings, assertions::by_pid);
         }
@@ -163,22 +172,31 @@ fn guard<T: Default>(what: &str, warnings: &mut Vec<String>, f: impl FnOnce() ->
     }
 }
 
+/// Message sent from the collector thread to the UI.
 pub enum CollectorMsg {
+    /// Static system information, sent once before any snapshot.
     Info(Box<SystemInfo>),
+    /// A new sample.
     Snapshot(Arc<Snapshot>),
 }
 
 /// Handle to the background sampling thread.
 pub struct CollectorHandle {
+    /// Receives [`CollectorMsg`]s; samples are dropped if this is not drained.
     pub rx: Receiver<CollectorMsg>,
+    /// Sampling interval, milliseconds; can be changed while running.
     pub interval_ms: Arc<AtomicU64>,
+    /// While true, the thread stops taking new samples.
     pub paused: Arc<AtomicBool>,
+    /// Set to true to take the next sample immediately (even while paused); cleared by the thread.
     pub refresh_now: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl CollectorHandle {
+    /// Start the `collector` thread. It sends `Info`, then a snapshot about 250 ms
+    /// later, then one per interval. Dropping the handle stops and joins the thread.
     pub fn spawn(opts: Options) -> Self {
         // Bounded so a stalled UI can't make snapshots pile up in memory.
         let (tx, rx): (SyncSender<CollectorMsg>, _) = mpsc::sync_channel(2);

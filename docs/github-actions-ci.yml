@@ -1,0 +1,27 @@
+# GitHub Actions workflow for kestrel. To enable, copy to .github/workflows/ci.yml.
+# Pushing it requires a token with the `workflow` scope:
+#   gh auth refresh -h github.com -s workflow
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --release -- -D warnings
+      - run: cargo test --release
+      - run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --lib
+      - run: ./target/release/kestrel --json --no-sensors > snapshot.json && python3 -c "import json; d=json.load(open('snapshot.json')); assert len(d['processes']) > 10"

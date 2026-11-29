@@ -2,8 +2,11 @@
 name = "kestrel"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
-description = "A deep, low-overhead resource monitor for macOS: every process, every resource, Apple Silicon power and sensors, no sudo required."
+rust-version = "1.95"
+description = "Resource monitor for macOS (desktop app and terminal UI): every process and what it uses, measured power, Apple Silicon sensors, no sudo required."
+repository = "https://github.com/AWSNygma/kestrel"
+homepage = "https://github.com/AWSNygma/kestrel"
+documentation = "https://github.com/AWSNygma/kestrel/tree/master/docs"
 license = "MIT"
 readme = "README.md"
 keywords = ["macos", "monitor", "tui", "apple-silicon", "top"]

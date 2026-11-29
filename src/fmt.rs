@@ -1,9 +1,12 @@
 //! Human-friendly number formatting.
 
+/// Byte count in binary units, e.g. "512B", "1.50K", "200M".
 pub fn bytes(b: u64) -> String {
     bytes_f(b as f64)
 }
 
+/// Like [`bytes`] for a float; negative values show as 0. Uses 1024-based
+/// units with 0–2 decimals depending on magnitude.
 pub fn bytes_f(b: f64) -> String {
     const UNITS: [&str; 6] = ["B", "K", "M", "G", "T", "P"];
     let mut v = b.max(0.0);
@@ -23,6 +26,7 @@ pub fn bytes_f(b: f64) -> String {
     }
 }
 
+/// Bytes/second as a byte size with "/s", e.g. "1.50M/s".
 pub fn rate(bps: f64) -> String {
     format!("{}/s", bytes_f(bps))
 }
@@ -47,6 +51,7 @@ pub fn count(v: f64) -> String {
     }
 }
 
+/// Watts as "250 mW" below 1 W or "3.20 W" above; negative values show as "0 mW".
 pub fn watts(w: f64) -> String {
     let w = w.max(0.0);
     if w < 0.001 {
@@ -74,6 +79,7 @@ pub fn cpu_time(ns: u64) -> String {
     }
 }
 
+/// Seconds as a coarse duration: "45s", "3m 5s", "2h 10m" or "1d 1h 1m".
 pub fn duration_secs(secs: u64) -> String {
     let d = secs / 86400;
     let h = (secs / 3600) % 24;
@@ -110,6 +116,7 @@ pub fn local_time(unix: u64, now_unix: u64) -> String {
     }
 }
 
+/// Clock frequency in MHz, shown as GHz with two decimals from 1000 MHz up.
 pub fn mhz(f: u32) -> String {
     if f >= 1000 {
         format!("{:.2} GHz", f as f64 / 1000.0)

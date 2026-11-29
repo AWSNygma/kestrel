@@ -128,10 +128,10 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         widths[ni] += grow;
     }
     let used: usize = widths.iter().sum::<usize>() + widths.len().saturating_sub(1);
-    if let Some(ci) = visible.iter().position(|&c| c == Col::Command) {
-        if used < total_w {
-            widths[ci] += total_w - used;
-        }
+    if let Some(ci) = visible.iter().position(|&c| c == Col::Command)
+        && used < total_w
+    {
+        widths[ci] += total_w - used;
     }
 
     // Header.

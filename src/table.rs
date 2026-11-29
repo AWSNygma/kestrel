@@ -7,52 +7,95 @@ use std::collections::{HashMap, HashSet};
 use crate::fmt;
 use crate::sys::{Process, Snapshot};
 
+/// A process table column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Col {
+    /// Process id.
     Pid,
+    /// Parent process id.
     Ppid,
+    /// Process name, with tree prefix and member count when grouped.
     Name,
+    /// Owning user name.
     User,
+    /// CPU usage, percent where 100 = one full core.
     Cpu,
+    /// Total CPU time consumed (nanoseconds, shown as h:mm:ss).
     CpuTime,
+    /// Time runnable but waiting for a core, percent of one core.
     CpuWait,
+    /// Share of CPU time spent on the highest-performance cores, percent.
     PerfShare,
+    /// Instructions per cycle over the last interval.
     Ipc,
+    /// Thread count.
     Threads,
+    /// Memory footprint in bytes (what Activity Monitor shows); RSS for estimated processes.
     Mem,
+    /// Resident set size, bytes.
     Resident,
+    /// Virtual address space size, bytes.
     Virtual,
+    /// Lifetime peak memory footprint, bytes.
     Peak,
+    /// Power draw from kernel energy accounting, watts.
     Power,
+    /// Total energy used since launch, joules.
     Energy,
+    /// Idle wakeups + interrupt wakeups per second.
     Wakeups,
+    /// GPU busy time, percent of wall time.
     Gpu,
+    /// Total GPU time (nanoseconds).
     GpuTime,
+    /// Disk read + write, bytes/second.
     DiskRate,
+    /// Disk bytes read per second.
     DiskRead,
+    /// Disk bytes written per second.
     DiskWrite,
+    /// Total disk bytes read.
     DiskReadTotal,
+    /// Total disk bytes written.
     DiskWriteTotal,
+    /// Network receive + send, bytes/second.
     NetRate,
+    /// Network bytes received per second.
     NetRx,
+    /// Network bytes sent per second.
     NetTx,
+    /// Total network bytes received.
     NetRxTotal,
+    /// Total network bytes sent.
     NetTxTotal,
+    /// Open file descriptors.
     Fds,
+    /// Page faults per second.
     Faults,
+    /// Context switches per second.
     Csw,
+    /// System calls (unix + mach) per second.
     Syscalls,
+    /// Mach messages sent + received per second.
     Msgs,
+    /// Scheduler state: R running, S sleeping, T stopped, Z zombie.
     State,
+    /// Nice value.
     Nice,
+    /// Scheduling priority.
     Prio,
+    /// Architecture: Apple (native) or Intel (Rosetta).
     Kind,
+    /// Power assertion keeping the system or display awake, if any.
     Sleep,
+    /// Process start time (local clock time, or date if over a day ago).
     Started,
+    /// Full command line.
     Command,
 }
 
 impl Col {
+    /// Column header text.
     pub fn title(self) -> &'static str {
         match self {
             Col::Pid => "PID",
@@ -99,6 +142,7 @@ impl Col {
         }
     }
 
+    /// One-line description of the column.
     pub fn help(self) -> &'static str {
         match self {
             Col::Pid => "process id",
@@ -145,6 +189,7 @@ impl Col {
         }
     }
 
+    /// Default column width, in terminal cells.
     pub fn width(self) -> u16 {
         match self {
             Col::Pid | Col::Ppid => 6,
@@ -175,6 +220,7 @@ impl Col {
         }
     }
 
+    /// True for numeric columns, which are right-aligned.
     pub fn right_aligned(self) -> bool {
         !matches!(
             self,
@@ -196,6 +242,8 @@ impl Col {
         )
     }
 
+    /// Find a column by title or variant name, case-insensitively and ignoring
+    /// trailing '%', '/' and 's'. `None` if nothing matches.
     pub fn by_name(s: &str) -> Option<Col> {
         let s = s.to_ascii_lowercase();
         ALL_COLS.iter().copied().find(|c| {
@@ -208,6 +256,7 @@ impl Col {
     }
 }
 
+/// Every column, in the order offered to the user.
 pub const ALL_COLS: &[Col] = &[
     Col::Pid,
     Col::Ppid,
@@ -252,17 +301,26 @@ pub const ALL_COLS: &[Col] = &[
     Col::Command,
 ];
 
+/// A named set of columns with a default sort, focused on one resource.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Preset {
+    /// Overview: CPU, memory, power, GPU, disk and network; sorted by CPU.
     General,
+    /// CPU detail: time, wait, perf-core share, IPC, scheduling; sorted by CPU.
     Cpu,
+    /// Memory footprint, resident, peak, virtual and faults; sorted by memory.
     Memory,
+    /// Power, energy, wakeups and sleep assertions; sorted by power.
     Energy,
+    /// Disk read/write rates and totals; sorted by disk rate.
     Disk,
+    /// Network receive/send rates and totals; sorted by network rate.
     Network,
+    /// GPU usage and GPU time; sorted by GPU.
     Gpu,
 }
 
+/// All presets, in the order they are cycled through.
 pub const PRESETS: &[Preset] = &[
     Preset::General,
     Preset::Cpu,
@@ -274,6 +332,7 @@ pub const PRESETS: &[Preset] = &[
 ];
 
 impl Preset {
+    /// Display name, e.g. "CPU".
     pub fn name(self) -> &'static str {
         match self {
             Preset::General => "General",
@@ -286,6 +345,7 @@ impl Preset {
         }
     }
 
+    /// Columns shown by this preset, in display order.
     pub fn columns(self) -> &'static [Col] {
         match self {
             Preset::General => &[
@@ -380,6 +440,7 @@ impl Preset {
         }
     }
 
+    /// Column this preset sorts by when selected.
     pub fn default_sort(self) -> Col {
         match self {
             Preset::General | Preset::Cpu => Col::Cpu,
@@ -391,6 +452,7 @@ impl Preset {
         }
     }
 
+    /// Find a preset by display name, case-insensitively.
     pub fn by_name(s: &str) -> Option<Preset> {
         PRESETS
             .iter()
@@ -402,31 +464,57 @@ impl Preset {
 /// Aggregatable numeric metrics of a row (one process or a group).
 #[derive(Clone, Default, Debug)]
 pub struct Agg {
+    /// CPU percent, 100 = one full core.
     pub cpu: Option<f64>,
+    /// CPU time, nanoseconds.
     pub cpu_time: Option<f64>,
+    /// Time waiting for a core, percent of one core.
     pub cpu_wait: Option<f64>,
+    /// Thread count.
     pub threads: Option<f64>,
+    /// Memory footprint, bytes (RSS for estimated processes).
     pub mem: Option<f64>,
+    /// Resident set size, bytes.
     pub resident: Option<f64>,
+    /// Virtual size, bytes.
     pub virt: Option<f64>,
+    /// Lifetime peak footprint, bytes; groups take the largest member value.
     pub peak: Option<f64>,
+    /// Power, watts.
     pub power: Option<f64>,
+    /// Energy since launch, joules.
     pub energy: Option<f64>,
+    /// Wakeups per second.
     pub wakeups: Option<f64>,
+    /// GPU busy, percent of wall time.
     pub gpu: Option<f64>,
+    /// GPU time, nanoseconds.
     pub gpu_time: Option<f64>,
+    /// Disk read rate, bytes/second.
     pub dr: Option<f64>,
+    /// Disk write rate, bytes/second.
     pub dw: Option<f64>,
+    /// Total disk bytes read.
     pub drt: Option<f64>,
+    /// Total disk bytes written.
     pub dwt: Option<f64>,
+    /// Network receive rate, bytes/second.
     pub nrx: Option<f64>,
+    /// Network send rate, bytes/second.
     pub ntx: Option<f64>,
+    /// Total network bytes received.
     pub nrxt: Option<f64>,
+    /// Total network bytes sent.
     pub ntxt: Option<f64>,
+    /// Open file descriptors.
     pub fds: Option<f64>,
+    /// Page faults per second.
     pub faults: Option<f64>,
+    /// Context switches per second.
     pub csw: Option<f64>,
+    /// System calls per second.
     pub syscalls: Option<f64>,
+    /// Mach messages per second.
     pub msgs: Option<f64>,
 }
 
@@ -437,6 +525,7 @@ fn add(a: &mut Option<f64>, b: Option<f64>) {
 }
 
 impl Agg {
+    /// Metrics of a single process; `None` where the process value is unavailable.
     pub fn of(p: &Process) -> Self {
         let f = |v: Option<f32>| v.map(|x| x as f64);
         let u = |v: Option<u64>| v.map(|x| x as f64);
@@ -471,6 +560,8 @@ impl Agg {
         }
     }
 
+    /// Add another row's metrics into this one. Sums each field, except `peak`
+    /// which takes the maximum; a field stays `None` only if both are `None`.
     pub fn add(&mut self, o: &Agg) {
         add(&mut self.cpu, o.cpu);
         add(&mut self.cpu_time, o.cpu_time);
@@ -510,6 +601,8 @@ impl Agg {
         }
     }
 
+    /// Numeric value for column `c` (disk and network rates are read + write sums),
+    /// or `None` if unavailable or the column is not an aggregated metric.
     pub fn numeric(&self, c: Col) -> Option<f64> {
         match c {
             Col::Cpu => self.cpu,
@@ -545,14 +638,19 @@ impl Agg {
     }
 }
 
+/// How the process table is arranged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ViewMode {
+    /// One row per process, sorted.
     Flat,
+    /// Parent/child hierarchy; siblings are sorted.
     Tree,
+    /// Processes grouped under their responsible app.
     Apps,
 }
 
 impl ViewMode {
+    /// Short label shown in the UI, e.g. "by app".
     pub fn name(self) -> &'static str {
         match self {
             ViewMode::Flat => "flat",
@@ -562,32 +660,48 @@ impl ViewMode {
     }
 }
 
+/// One displayed row: a process, a collapsed tree branch, or an app group head.
 #[derive(Clone, Debug)]
 pub struct Row {
+    /// Process id (for app group heads, the responsible app's pid).
     pub pid: i32,
     /// Index into `Snapshot::processes`.
     pub idx: usize,
+    /// Indentation level; 0 for top-level rows.
     pub depth: u16,
     /// Tree drawing prefix, e.g. "│ ├─".
     pub prefix: String,
+    /// True if the row can be expanded or collapsed.
     pub has_children: bool,
+    /// True if children are hidden and folded into `agg`.
     pub collapsed: bool,
     /// Number of member processes for collapsed / grouped rows (incl. self).
     pub members: usize,
+    /// Metrics for this row: the process alone, or totals over all members
+    /// for collapsed tree rows and app group heads.
     pub agg: Agg,
     /// Row is shown only because a descendant matched the filter.
     pub context_only: bool,
 }
 
+/// Options for [`build_rows`].
 pub struct BuildParams<'a> {
+    /// Flat, tree or app-grouped layout.
     pub mode: ViewMode,
+    /// Column to sort by.
     pub sort: Col,
+    /// Sort descending.
     pub desc: bool,
+    /// Whitespace-separated terms that must all match. Plain terms match name, command,
+    /// exact user or pid; `user:x`, `pid:n` (pid or ppid) and `!x` (exclude) are also accepted.
     pub filter: &'a str,
+    /// If set, show only processes owned by this uid.
     pub only_user: Option<u32>,
+    /// Pids whose subtrees are collapsed in tree mode (ignored while filtering).
     pub collapsed: &'a HashSet<i32>,
     /// In app mode, groups are collapsed unless listed here.
     pub expanded: &'a HashSet<i32>,
+    /// Hide pid 0 (kernel_task).
     pub hide_kernel_idle: bool,
 }
 
@@ -654,6 +768,8 @@ fn cmp_opt(a: Option<f64>, b: Option<f64>) -> Ordering {
     }
 }
 
+/// Filter, group and sort the snapshot's processes into display rows. Ties sort by pid;
+/// missing values sort last when descending and first when ascending.
 pub fn build_rows(snap: &Snapshot, params: &BuildParams) -> Vec<Row> {
     let procs = &snap.processes;
     let terms: Vec<String> = params
@@ -898,19 +1014,17 @@ fn build_tree(
         let pid = row.pid;
         let expand = !row.collapsed;
         out.push(row);
-        if expand {
-            if let Some(k) = children.get(&pid) {
-                let mut kids: Vec<Row> = k
-                    .iter()
-                    .copied()
-                    .filter(|&i| keep.as_ref().is_none_or(|kp| kp.contains(&procs[i].pid)))
-                    .map(mk)
-                    .collect();
-                sort(&mut kids);
-                let n = kids.len();
-                for (j, kr) in kids.into_iter().enumerate().rev() {
-                    stack.push((kr, depth + 1, child_guide.clone(), j + 1 == n));
-                }
+        if expand && let Some(k) = children.get(&pid) {
+            let mut kids: Vec<Row> = k
+                .iter()
+                .copied()
+                .filter(|&i| keep.as_ref().is_none_or(|kp| kp.contains(&procs[i].pid)))
+                .map(mk)
+                .collect();
+            sort(&mut kids);
+            let n = kids.len();
+            for (j, kr) in kids.into_iter().enumerate().rev() {
+                stack.push((kr, depth + 1, child_guide.clone(), j + 1 == n));
             }
         }
     }

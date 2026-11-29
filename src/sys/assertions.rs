@@ -14,9 +14,12 @@ unsafe extern "C" {
     fn IOPMCopyAssertionsByProcess(assertions_by_pid: *mut CFDictionaryRef) -> i32;
 }
 
+/// One power assertion held by a process.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Assertion {
+    /// Assertion type (`AssertType`), e.g. "PreventUserIdleSystemSleep".
     pub kind: String,
+    /// Name the process gave the assertion (`AssertName`); may be empty.
     pub name: String,
 }
 
@@ -33,6 +36,7 @@ impl Assertion {
     }
 }
 
+/// Current power assertions grouped by owning pid; empty if the call fails.
 pub fn by_pid() -> HashMap<i32, Vec<Assertion>> {
     let mut out: HashMap<i32, Vec<Assertion>> = HashMap::new();
     let mut raw: CFDictionaryRef = std::ptr::null();

@@ -21,6 +21,8 @@ struct IfCounters {
     txp: u64,
 }
 
+/// Per-interface network rates, delta'd against the previous sample, plus
+/// optional per-process traffic from a [`NettopHelper`].
 pub struct NetCollector {
     prev: HashMap<String, IfCounters>,
     last: Option<Instant>,
@@ -29,6 +31,8 @@ pub struct NetCollector {
 }
 
 impl NetCollector {
+    /// Create the collector. If `per_process` is true, spawns the nettop helper
+    /// thread, which reruns nettop every `interval_ms` (clamped to 500..=60000 ms).
     pub fn new(per_process: bool, interval_ms: Arc<AtomicU64>) -> Self {
         Self {
             prev: HashMap::new(),
@@ -38,6 +42,7 @@ impl NetCollector {
         }
     }
 
+    /// Latest per-pid traffic from the nettop helper; empty if disabled or not yet run.
     pub fn per_process(&self) -> HashMap<i32, NetProc> {
         match &self.helper {
             Some(h) => h.latest.lock().map(|m| m.clone()).unwrap_or_default(),
@@ -45,12 +50,15 @@ impl NetCollector {
         }
     }
 
+    /// True if the nettop helper exists and its most recent run succeeded.
     pub fn helper_alive(&self) -> bool {
         self.helper
             .as_ref()
             .is_some_and(|h| h.alive.load(Ordering::Relaxed))
     }
 
+    /// Read interface counters and return rates in bytes/second and packets/second
+    /// since the previous call (zero on the first call). Totals skip virtual interfaces.
     pub fn sample(&mut self) -> NetStats {
         let now = Instant::now();
         let dt = self

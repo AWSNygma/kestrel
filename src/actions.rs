@@ -2,13 +2,18 @@
 
 use std::io;
 
+/// A signal offered in the kill menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Signal {
+    /// Signal number (e.g. `libc::SIGTERM`).
     pub num: i32,
+    /// Short name without the `SIG` prefix, e.g. "TERM".
     pub name: &'static str,
+    /// One-line description shown next to the name.
     pub help: &'static str,
 }
 
+/// Signals offered to the user, in menu order; the first entry (TERM) is the default.
 pub const SIGNALS: &[Signal] = &[
     Signal {
         num: libc::SIGTERM,
@@ -62,6 +67,7 @@ pub const SIGNALS: &[Signal] = &[
     },
 ];
 
+/// Look up a signal by number, falling back to TERM if it is not in [`SIGNALS`].
 pub fn signal_by_num(n: i32) -> Signal {
     SIGNALS
         .iter()
@@ -75,6 +81,8 @@ pub fn is_protected(pid: i32) -> bool {
     pid <= 1
 }
 
+/// Send signal `sig` to `pid`. Refuses protected pids (0 and 1) with
+/// `PermissionDenied`; otherwise returns the OS error from `kill(2)`.
 pub fn send_signal(pid: i32, sig: i32) -> io::Result<()> {
     if is_protected(pid) {
         return Err(io::Error::new(
@@ -90,6 +98,7 @@ pub fn send_signal(pid: i32, sig: i32) -> io::Result<()> {
     }
 }
 
+/// Current nice value of `pid`, or the OS error from `getpriority(2)`.
 pub fn get_nice(pid: i32) -> io::Result<i32> {
     // getpriority can legitimately return -1, so clear errno first.
     // SAFETY: errno location is thread-local and always valid.
@@ -103,6 +112,8 @@ pub fn get_nice(pid: i32) -> io::Result<i32> {
     Ok(v)
 }
 
+/// Set the nice value of `pid`, clamped to -20..=20. Refuses protected pids
+/// (0 and 1) with `PermissionDenied`; otherwise returns the OS error from `setpriority(2)`.
 pub fn set_nice(pid: i32, nice: i32) -> io::Result<()> {
     if is_protected(pid) {
         return Err(io::Error::new(

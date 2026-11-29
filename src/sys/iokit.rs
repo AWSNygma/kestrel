@@ -19,16 +19,24 @@ use super::ffi::*;
 /// A CoreFoundation property value converted to Rust.
 #[derive(Debug, Clone)]
 pub enum Value {
+    /// Integer CFNumber.
     Int(i64),
+    /// Floating-point CFNumber.
     Float(f64),
+    /// CFBoolean.
     Bool(bool),
+    /// CFString.
     Str(String),
+    /// Raw bytes from CFData.
     Data(#[allow(dead_code)] Vec<u8>),
+    /// CFArray; elements that can't be converted are skipped.
     Array(Vec<Value>),
+    /// CFDictionary with string keys; other keys are skipped.
     Dict(BTreeMap<String, Value>),
 }
 
 impl Value {
+    /// Integer value; floats are truncated and bools map to 0/1. `None` for other types.
     pub fn as_i64(&self) -> Option<i64> {
         match self {
             Value::Int(v) => Some(*v),
@@ -37,9 +45,11 @@ impl Value {
             _ => None,
         }
     }
+    /// [`as_i64`](Self::as_i64) cast to `u64` (negative values wrap).
     pub fn as_u64(&self) -> Option<u64> {
         self.as_i64().map(|v| v as u64)
     }
+    /// Numeric value as `f64`, or `None` if not a number.
     pub fn as_f64(&self) -> Option<f64> {
         match self {
             Value::Int(v) => Some(*v as f64),
@@ -47,6 +57,7 @@ impl Value {
             _ => None,
         }
     }
+    /// Bool value; integers are true when non-zero. `None` for other types.
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             Value::Bool(b) => Some(*b),
@@ -54,24 +65,28 @@ impl Value {
             _ => None,
         }
     }
+    /// String contents, or `None` if not a string.
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Value::Str(s) => Some(s),
             _ => None,
         }
     }
+    /// Array elements, or `None` if not an array.
     pub fn as_array(&self) -> Option<&[Value]> {
         match self {
             Value::Array(a) => Some(a),
             _ => None,
         }
     }
+    /// Dictionary entries, or `None` if not a dictionary.
     pub fn as_dict(&self) -> Option<&BTreeMap<String, Value>> {
         match self {
             Value::Dict(d) => Some(d),
             _ => None,
         }
     }
+    /// Look up `key` if this is a dictionary; `None` otherwise or if missing.
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.as_dict().and_then(|d| d.get(key))
     }
@@ -188,6 +203,7 @@ impl Entry {
         convert(&obj, 0)
     }
 
+    /// Registry entry name, or an empty string on failure.
     pub fn name(&self) -> String {
         let mut buf = [0 as c_char; 128];
         // SAFETY: io_name_t is 128 bytes.

@@ -40,10 +40,10 @@ pub fn draw_cpu(f: &mut Frame, app: &App, s: &Snapshot, area: Rect) {
         "{:.1}% · load {:.2} {:.2} {:.2}",
         c.usage, c.load_avg[0], c.load_avg[1], c.load_avg[2]
     );
-    if let Some(se) = &s.sensors {
-        if let Some(tc) = se.cpu_temp {
-            extra.push_str(&format!(" · {tc:.0}°C"));
-        }
+    if let Some(se) = &s.sensors
+        && let Some(tc) = se.cpu_temp
+    {
+        extra.push_str(&format!(" · {tc:.0}°C"));
     }
     let block = panel(title_with("CPU", extra, t), t);
     let inner = block.inner(area);

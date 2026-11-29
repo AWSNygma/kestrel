@@ -4,6 +4,7 @@ use std::collections::{HashMap, VecDeque};
 
 use crate::sys::Snapshot;
 
+/// Fixed-capacity ring of samples; pushing past capacity drops the oldest.
 #[derive(Clone, Debug)]
 pub struct Series {
     // f32 halves memory; graphs don't need more precision.
@@ -12,12 +13,14 @@ pub struct Series {
 }
 
 impl Series {
+    /// Empty series holding at most `cap` values.
     pub fn new(cap: usize) -> Self {
         Self {
             data: VecDeque::with_capacity(cap.min(4096)),
             cap,
         }
     }
+    /// Append a value, evicting the oldest when full. Non-finite values are stored as 0.
     pub fn push(&mut self, v: f64) {
         if self.data.len() == self.cap {
             self.data.pop_front();
@@ -25,16 +28,20 @@ impl Series {
         self.data
             .push_back(if v.is_finite() { v as f32 } else { 0.0 });
     }
+    /// Newest value, or 0 when empty.
     pub fn last(&self) -> f64 {
         self.data.back().copied().unwrap_or(0.0) as f64
     }
+    /// Largest stored value, floored at 0 (so 0 when empty).
     pub fn max(&self) -> f64 {
         self.data.iter().copied().fold(0.0f32, f32::max) as f64
     }
+    /// Number of samples stored (test helper).
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.data.len()
     }
+    /// True if no values have been pushed.
     pub fn is_empty(&self) -> bool {
         self.data.is_empty()
     }
@@ -43,6 +50,7 @@ impl Series {
         let skip = self.data.len().saturating_sub(n);
         self.data.iter().skip(skip).map(|&v| v as f64)
     }
+    /// Mean of all stored values, or 0 when empty.
     pub fn avg(&self) -> f64 {
         if self.data.is_empty() {
             0.0
@@ -52,34 +60,58 @@ impl Series {
     }
 }
 
+/// Number of samples kept per system-wide series.
 pub const SYS_CAP: usize = 900;
 const PROC_CAP: usize = 120;
 
+/// System-wide series, one value per snapshot, each capped at [`SYS_CAP`] samples.
 pub struct SysHistory {
+    /// Total CPU busy percent (0..100 across all cores).
     pub cpu: Series,
+    /// User-mode CPU percent (0..100 across all cores).
     pub cpu_user: Series,
+    /// Kernel-mode CPU percent (0..100 across all cores).
     pub cpu_sys: Series,
+    /// Per-core busy percent (0..100); rebuilt empty if the core count changes.
     pub cores: Vec<Series>,
+    /// Memory used (app + wired + compressed), bytes.
     pub mem_used: Series,
+    /// Memory held by the compressor, bytes.
     pub mem_compressed: Series,
+    /// Swap in use, bytes.
     pub swap_used: Series,
+    /// GPU device utilisation, percent.
     pub gpu: Series,
+    /// Total network receive rate, bytes/second.
     pub net_rx: Series,
+    /// Total network transmit rate, bytes/second.
     pub net_tx: Series,
+    /// Total disk read rate, bytes/second.
     pub disk_r: Series,
+    /// Total disk write rate, bytes/second.
     pub disk_w: Series,
+    /// CPU power, watts. Only pushed when sensor data is available.
     pub power_cpu: Series,
+    /// GPU power, watts. Only pushed when sensor data is available.
     pub power_gpu: Series,
+    /// Neural Engine power, watts. Only pushed when sensor data is available.
     pub power_ane: Series,
+    /// DRAM power, watts. Only pushed when sensor data is available.
     pub power_ram: Series,
+    /// Whole-system power, watts. Only pushed when sensor data is available.
     pub power_sys: Series,
+    /// CPU temperature, °C (0 when the reading is missing). Only pushed when sensor data is available.
     pub temp_cpu: Series,
+    /// GPU temperature, °C (0 when the reading is missing). Only pushed when sensor data is available.
     pub temp_gpu: Series,
+    /// Battery charge, percent. Only pushed when a battery is present.
     pub battery: Series,
+    /// One-minute load average.
     pub load1: Series,
 }
 
 impl SysHistory {
+    /// Empty history with every series at [`SYS_CAP`] capacity.
     pub fn new() -> Self {
         let s = || Series::new(SYS_CAP);
         Self {
@@ -107,6 +139,8 @@ impl SysHistory {
         }
     }
 
+    /// Append one value per series from a snapshot. Sensor and battery series
+    /// are skipped when the snapshot lacks that data.
     pub fn push(&mut self, s: &Snapshot) {
         self.cpu.push(s.cpu.usage as f64);
         self.cpu_user.push(s.cpu.user as f64);
@@ -143,13 +177,21 @@ impl SysHistory {
     }
 }
 
+/// Recent series for one process, capped at 120 samples each.
 pub struct ProcHist {
+    /// Process start time, unix seconds; distinguishes a reused pid.
     pub start: u64,
+    /// CPU percent, where 100 = one full core (0 when unavailable).
     pub cpu: Series,
+    /// Memory footprint, bytes (0 when unavailable).
     pub mem: Series,
+    /// Power from the kernel's per-process energy counter, watts (0 when unavailable).
     pub power: Series,
+    /// Disk read + write rate, bytes/second (0 when unavailable).
     pub disk: Series,
+    /// Network receive + transmit rate, bytes/second (0 when unavailable).
     pub net: Series,
+    /// Share of GPU time, percent capped at 100 (0 when unavailable).
     pub gpu: Series,
     seen_seq: u64,
 }
@@ -161,12 +203,15 @@ pub struct ProcHistory {
 }
 
 impl ProcHistory {
+    /// Empty history.
     pub fn new() -> Self {
         Self {
             map: HashMap::new(),
         }
     }
 
+    /// Record every process in the snapshot. Resets a pid's history if its start
+    /// time changed, and drops entries for processes no longer present.
     pub fn push(&mut self, s: &Snapshot) {
         for p in &s.processes {
             let e = self
@@ -188,6 +233,8 @@ impl ProcHistory {
         self.map.retain(|_, h| h.seen_seq == seq);
     }
 
+    /// History for `pid`, or `None` if absent or the pid now belongs to a process
+    /// with a different `start` time.
     pub fn get(&self, pid: i32, start: u64) -> Option<&ProcHist> {
         self.map.get(&pid).filter(|h| h.start == start)
     }

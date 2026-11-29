@@ -290,10 +290,10 @@ impl App {
             hide_kernel_idle: false,
         };
         self.rows = table::build_rows(&snap, &params);
-        if let Some(pid) = self.sel_pid {
-            if let Some(i) = self.rows.iter().position(|r| r.pid == pid) {
-                self.sel = i;
-            }
+        if let Some(pid) = self.sel_pid
+            && let Some(i) = self.rows.iter().position(|r| r.pid == pid)
+        {
+            self.sel = i;
         }
         self.clamp_selection();
         self.dirty = false;
@@ -457,10 +457,11 @@ impl App {
         let p = self.selected_process()?;
         let row = self.rows.get(self.sel)?;
         let mut pids = vec![p.pid];
-        if row.collapsed && row.members > 1 {
-            if let Some(snap) = &self.snap {
-                pids = table::group_pids(snap, self.mode, p.pid);
-            }
+        if row.collapsed
+            && row.members > 1
+            && let Some(snap) = &self.snap
+        {
+            pids = table::group_pids(snap, self.mode, p.pid);
         }
         Some((p.pid, p.name.to_string(), pids))
     }

@@ -19,6 +19,7 @@ struct DiskCounters {
     wtime: u64,
 }
 
+/// Per-device disk throughput, delta'd against the previous sample, plus mounted volumes.
 pub struct DiskCollector {
     prev: HashMap<String, DiskCounters>,
     last: Option<Instant>,
@@ -27,6 +28,7 @@ pub struct DiskCollector {
 }
 
 impl DiskCollector {
+    /// Collector with no previous sample; the first [`sample`](Self::sample) reports zero rates.
     pub fn new() -> Self {
         Self {
             prev: HashMap::new(),
@@ -36,6 +38,8 @@ impl DiskCollector {
         }
     }
 
+    /// Read per-device byte/op counters and return rates in bytes/second and ops/second
+    /// since the previous call. Volume list is refreshed at most every 5 seconds.
     pub fn sample(&mut self) -> DiskStats {
         let now = Instant::now();
         let dt = self
@@ -133,6 +137,7 @@ fn volumes() -> Vec<Volume> {
         let device = unsafe { CStr::from_ptr(s.f_mntfromname.as_ptr()) }
             .to_string_lossy()
             .into_owned();
+        // SAFETY: as above, a fixed-size NUL-terminated array in a valid statfs.
         let fs_type = unsafe { CStr::from_ptr(s.f_fstypename.as_ptr()) }
             .to_string_lossy()
             .into_owned();

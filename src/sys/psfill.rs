@@ -12,21 +12,32 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// One process as reported by `ps`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PsInfo {
+    /// Cumulative CPU time, nanoseconds (ps reports centisecond resolution).
     pub cpu_ns: u64,
+    /// CPU percent (100 = one full core) since the previous `ps` run; `None` on
+    /// the first run or for a pid not seen before.
     pub cpu_pct: Option<f32>,
+    /// Resident set size, bytes.
     pub rss: u64,
+    /// Virtual size, bytes.
     pub vsz: u64,
+    /// First letter of the ps state column (e.g. 'R', 'S', 'Z'), or '?' if missing.
     pub state: char,
 }
 
+/// Background thread that periodically runs `/bin/ps` and keeps the latest
+/// [`PsInfo`] per pid. Stops when dropped.
 pub struct PsHelper {
     latest: Arc<Mutex<HashMap<i32, PsInfo>>>,
     stop: Arc<AtomicBool>,
 }
 
 impl PsHelper {
+    /// Start the `ps` thread. It reruns ps every `interval_ms`, but never more often
+    /// than every 2 s, and gives up after more than 10 consecutive failures.
     pub fn spawn(interval_ms: Arc<AtomicU64>) -> Self {
         let latest = Arc::new(Mutex::new(HashMap::new()));
         let stop = Arc::new(AtomicBool::new(false));
@@ -81,6 +92,7 @@ impl PsHelper {
         Self { latest, stop }
     }
 
+    /// Copy of the most recent results; empty before the first successful run.
     pub fn latest(&self) -> HashMap<i32, PsInfo> {
         self.latest.lock().map(|g| g.clone()).unwrap_or_default()
     }
@@ -127,6 +139,8 @@ fn run_ps() -> Option<HashMap<i32, PsInfo>> {
     Some(parse_ps(&out))
 }
 
+/// Parse `ps -o pid=,time=,rss=,vsz=,state=` output. RSS and VSZ are converted
+/// from KiB to bytes; malformed lines are skipped and `cpu_pct` is left `None`.
 pub fn parse_ps(out: &str) -> HashMap<i32, PsInfo> {
     let mut map = HashMap::new();
     for line in out.lines() {

@@ -3,6 +3,8 @@
 use super::iokit;
 use super::types::Battery;
 
+/// Read the AppleSmartBattery service. Returns `None` if there is no battery
+/// or its properties can't be read.
 pub fn sample() -> Option<Battery> {
     let svc = iokit::services("AppleSmartBattery").into_iter().next()?;
     let props = svc.properties()?;

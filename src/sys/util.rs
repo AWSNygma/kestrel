@@ -37,6 +37,7 @@ pub fn sysctl_int(name: &str) -> Option<i64> {
     }
 }
 
+/// Raw bytes of a sysctl by name, or `None` on failure or if larger than 1 MiB.
 pub fn sysctl_bytes_by_name(name: &str) -> Option<Vec<u8>> {
     let cname = CString::new(name).ok()?;
     let mut size = 0usize;
@@ -71,6 +72,7 @@ pub fn sysctl_bytes_by_name(name: &str) -> Option<Vec<u8>> {
     Some(buf)
 }
 
+/// String sysctl with trailing NULs removed (invalid UTF-8 replaced), or `None` on failure.
 pub fn sysctl_string(name: &str) -> Option<String> {
     let mut b = sysctl_bytes_by_name(name)?;
     while b.last() == Some(&0) {
@@ -148,6 +150,7 @@ pub fn self_cpu_ns() -> u64 {
     tv(ru.ru_utime) + tv(ru.ru_stime)
 }
 
+/// Current wall-clock time, unix milliseconds (0 if the clock is before 1970).
 pub fn unix_now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

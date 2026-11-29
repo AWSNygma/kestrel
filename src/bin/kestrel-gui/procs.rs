@@ -383,10 +383,10 @@ pub fn show(app: &mut GuiApp, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         app.copy(&ctx, text, what);
     }
-    if let Some(path) = reveal {
-        if let Err(e) = kestrel::actions::reveal_in_finder(&path) {
-            app.set_status(format!("Couldn't reveal: {e}"), true);
-        }
+    if let Some(path) = reveal
+        && let Err(e) = kestrel::actions::reveal_in_finder(&path)
+    {
+        app.set_status(format!("Couldn't reveal: {e}"), true);
     }
     if let Some(f) = filter_to {
         app.filter = f;

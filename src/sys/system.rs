@@ -9,6 +9,8 @@ use super::util::{self, delta};
 // Static info
 // ---------------------------------------------------------------------------
 
+/// Read static machine information (model, OS, core tiers, memory size) via sysctl
+/// and IOKit. Missing values fall back to empty strings or zero.
 pub fn system_info() -> SystemInfo {
     let mut tiers = Vec::new();
     let nlevels = util::sysctl_int("hw.nperflevels").unwrap_or(0).clamp(0, 8);
@@ -73,12 +75,14 @@ struct Ticks {
     nice: u64,
 }
 
+/// System and per-core CPU usage from Mach tick counters, delta'd against the previous sample.
 pub struct CpuCollector {
     prev: Vec<Ticks>,
     tier_of: Vec<String>,
 }
 
 impl CpuCollector {
+    /// Collector that labels each logical core with its tier from `info.cpu_tiers`.
     pub fn new(info: &SystemInfo) -> Self {
         let mut tier_of = Vec::new();
         for (label, n) in &info.cpu_tiers {
@@ -92,6 +96,8 @@ impl CpuCollector {
         }
     }
 
+    /// CPU percentages (0..100) since the previous call, plus load averages.
+    /// The first call reports 0% busy because there is no previous sample.
     pub fn sample(&mut self) -> CpuStats {
         let ticks = read_ticks();
         let mut cores = Vec::with_capacity(ticks.len());
@@ -206,6 +212,7 @@ struct VmCounters {
     faults: u64,
 }
 
+/// System memory breakdown and VM event rates, delta'd against the previous sample.
 pub struct MemCollector {
     page: u64,
     total: u64,
@@ -213,6 +220,7 @@ pub struct MemCollector {
 }
 
 impl MemCollector {
+    /// Collector using `info`'s page size and physical memory total.
     pub fn new(info: &SystemInfo) -> Self {
         Self {
             page: info.page_size,
@@ -221,6 +229,8 @@ impl MemCollector {
         }
     }
 
+    /// Memory sizes in bytes, swap usage, pressure level, and paging/compression
+    /// rates in events/second since the previous call (zero on the first call).
     pub fn sample(&mut self) -> MemStats {
         let mut m = MemStats {
             total: self.total,

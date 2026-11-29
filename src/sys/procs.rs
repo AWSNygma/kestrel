@@ -48,12 +48,18 @@ struct Prev {
 /// Per-process network counters provided by the nettop helper.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct NetProc {
+    /// Receive rate, bytes/second, delta'd against the previous nettop run.
     pub rx_rate: f64,
+    /// Transmit rate, bytes/second, delta'd against the previous nettop run.
     pub tx_rate: f64,
+    /// Bytes received, as reported by nettop.
     pub rx_total: u64,
+    /// Bytes sent, as reported by nettop.
     pub tx_total: u64,
 }
 
+/// Samples every process, keeping previous counters per pid so rates are
+/// delta'd against the previous sample. Caches names, paths and argv per (pid, start time).
 pub struct ProcCollector {
     prev: HashMap<i32, Prev>,
     statics: HashMap<(i32, u64), StaticInfo>,
@@ -70,6 +76,7 @@ pub struct ProcCollector {
 }
 
 impl ProcCollector {
+    /// Collector with no previous sample; the first call can't compute rates.
     pub fn new() -> Self {
         let argmax = util::sysctl_int("kern.argmax")
             .unwrap_or(1 << 20)
@@ -110,6 +117,9 @@ impl ProcCollector {
         name
     }
 
+    /// List all processes with counters and rates since the previous call. Merges in
+    /// per-pid network rates, accumulated GPU nanoseconds, and `ps` fallback data for
+    /// processes we can't read directly.
     pub fn sample(
         &mut self,
         net: &HashMap<i32, NetProc>,
@@ -166,7 +176,7 @@ impl ProcCollector {
                 None => true,
                 Some(s) => {
                     self.tick.saturating_sub(s.refreshed_tick) >= 15
-                        && (pid as u64 + self.tick) % 15 == 0
+                        && (pid as u64 + self.tick).is_multiple_of(15)
                 }
             };
             if needs_refresh {
@@ -234,7 +244,9 @@ impl ProcCollector {
             let prev = self.prev.remove(&pid).filter(|pr| pr.start_us == start_us);
             if !p.restricted {
                 p.open_files = match &prev {
-                    Some(pr) if pr.fds.is_some() && (self.tick + pid as u64) % 3 != 0 => pr.fds,
+                    Some(pr) if pr.fds.is_some() && !(self.tick + pid as u64).is_multiple_of(3) => {
+                        pr.fds
+                    }
                     _ => self.count_fds(pid),
                 };
             }
@@ -350,7 +362,7 @@ impl ProcCollector {
         self.kinfo_buf = buf;
         self.prev = seen;
         // Drop cached static info for processes that are gone.
-        if self.tick % 30 == 0 {
+        if self.tick.is_multiple_of(30) {
             let prev = &self.prev;
             self.statics
                 .retain(|(pid, start), _| prev.get(pid).is_some_and(|p| p.start_us == *start));
@@ -542,6 +554,8 @@ pub fn proc_env(pid: i32) -> Vec<String> {
 static RUSAGE_FLAVOR: std::sync::atomic::AtomicI32 =
     std::sync::atomic::AtomicI32::new(RUSAGE_INFO_V6);
 
+/// `proc_pid_rusage` for `pid` (V6, falling back to V4 on older kernels).
+/// `None` if the call fails, e.g. for another user's process when not root.
 pub fn rusage(pid: i32) -> Option<rusage_info_v6> {
     use std::sync::atomic::Ordering;
     let mut ru = std::mem::MaybeUninit::<rusage_info_v6>::zeroed();
@@ -560,6 +574,7 @@ pub fn rusage(pid: i32) -> Option<rusage_info_v6> {
     Some(unsafe { ru.assume_init() })
 }
 
+/// `PROC_PIDTASKINFO` for `pid`, or `None` if the call fails or returns a short read.
 pub fn taskinfo(pid: i32) -> Option<libc::proc_taskinfo> {
     let mut ti = std::mem::MaybeUninit::<libc::proc_taskinfo>::zeroed();
     let size = std::mem::size_of::<libc::proc_taskinfo>() as c_int;
@@ -580,6 +595,7 @@ pub fn taskinfo(pid: i32) -> Option<libc::proc_taskinfo> {
     Some(unsafe { ti.assume_init() })
 }
 
+/// Executable path of `pid` via `proc_pidpath`, or `None` on failure.
 pub fn pid_path(pid: i32) -> Option<String> {
     let mut buf = [0u8; 4096];
     // SAFETY: buffer of 4096 bytes (PROC_PIDPATHINFO_MAXSIZE).
