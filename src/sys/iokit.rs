@@ -23,7 +23,7 @@ pub enum Value {
     Float(f64),
     Bool(bool),
     Str(String),
-    Data(Vec<u8>),
+    Data(#[allow(dead_code)] Vec<u8>),
     Array(Vec<Value>),
     Dict(BTreeMap<String, Value>),
 }

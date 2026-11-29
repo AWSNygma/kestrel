@@ -9,6 +9,7 @@ pub mod gpu;
 pub mod iokit;
 pub mod net;
 pub mod procs;
+pub mod psfill;
 pub mod sensors;
 pub mod system;
 pub mod types;
@@ -36,6 +37,7 @@ pub struct Collector {
     net: net::NetCollector,
     disk: disk::DiskCollector,
     sensors: Option<sensors::SensorThread>,
+    ps: Option<psfill::PsHelper>,
     seq: u64,
     last: Option<Instant>,
     last_self_cpu: u64,
@@ -53,7 +55,9 @@ impl Collector {
             gpu: gpu::GpuCollector::new(),
             net: net::NetCollector::new(opts.per_process_net, interval.clone()),
             disk: disk::DiskCollector::new(),
-            sensors: opts.sensors.then(|| sensors::SensorThread::spawn(interval)),
+            sensors: opts.sensors.then(|| sensors::SensorThread::spawn(interval.clone())),
+            // Only needed when we can't read other users' processes directly.
+            ps: (!info.is_root).then(|| psfill::PsHelper::spawn(interval)),
             info,
             seq: 0,
             last: None,
@@ -75,7 +79,9 @@ impl Collector {
         let net = guard("network", &mut warnings, || self.net.sample());
         let net_pids = self.net.per_process();
         let disk = guard("disk", &mut warnings, || self.disk.sample());
-        let (processes, totals) = guard("processes", &mut warnings, || self.procs.sample(&net_pids, &gpu_pids));
+        let ps_info = self.ps.as_ref().map(|p| p.latest()).unwrap_or_default();
+        let (processes, totals) =
+            guard("processes", &mut warnings, || self.procs.sample(&net_pids, &gpu_pids, &ps_info));
 
         // Battery changes slowly; read it every 5th sample.
         if self.battery_tick % 5 == 0 {

@@ -66,7 +66,6 @@ pub struct ProcCollector {
     args_buf: Vec<u8>,
     fd_buf: Vec<proc_fdinfo>,
     argmax: usize,
-    empty: Arc<str>,
 }
 
 impl ProcCollector {
@@ -85,7 +84,6 @@ impl ProcCollector {
             args_buf: vec![0; argmax],
             fd_buf: vec![proc_fdinfo { proc_fd: 0, proc_fdtype: 0 }; 1024],
             argmax,
-            empty: Arc::from(""),
         }
     }
 
@@ -107,6 +105,7 @@ impl ProcCollector {
         &mut self,
         net: &HashMap<i32, NetProc>,
         gpu: &HashMap<i32, u64>,
+        ps: &HashMap<i32, super::psfill::PsInfo>,
     ) -> (Vec<Process>, Totals) {
         let now = Instant::now();
         let now_unix_us = util::unix_now_ms() * 1000;
@@ -283,6 +282,23 @@ impl ProcCollector {
 
             if p.restricted {
                 totals.restricted += 1;
+                if let Some(info) = ps.get(&pid) {
+                    p.estimated = true;
+                    p.cpu_pct = info.cpu_pct;
+                    p.cpu_time_ns = Some(info.cpu_ns);
+                    p.mem_resident = Some(info.rss);
+                    p.mem_virtual = Some(info.vsz);
+                    if p.state == ProcState::Unknown {
+                        p.state = match info.state {
+                            'R' => ProcState::Running,
+                            'S' | 'U' => ProcState::Sleeping,
+                            'I' => ProcState::Idle,
+                            'T' => ProcState::Stopped,
+                            'Z' => ProcState::Zombie,
+                            _ => ProcState::Unknown,
+                        };
+                    }
+                }
             }
             if p.state == ProcState::Running {
                 totals.running += 1;
@@ -528,14 +544,14 @@ mod tests {
     #[test]
     fn samples_self() {
         let mut c = ProcCollector::new();
-        let (procs, totals) = c.sample(&HashMap::new(), &HashMap::new());
+        let (procs, totals) = c.sample(&HashMap::new(), &HashMap::new(), &HashMap::new());
         assert!(totals.processes > 10);
         let me = std::process::id() as i32;
         let p = procs.iter().find(|p| p.pid == me).expect("self process");
         assert!(!p.restricted);
         assert!(p.mem_footprint.unwrap() > 0);
         std::thread::sleep(std::time::Duration::from_millis(50));
-        let (procs, _) = c.sample(&HashMap::new(), &HashMap::new());
+        let (procs, _) = c.sample(&HashMap::new(), &HashMap::new(), &HashMap::new());
         let p = procs.iter().find(|p| p.pid == me).unwrap();
         assert!(p.cpu_pct.is_some());
     }

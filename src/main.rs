@@ -1,15 +1,247 @@
-mod sys;
+//! kestrel — a deep, low-overhead resource monitor for macOS.
 
-fn main() {
-    let h = sys::CollectorHandle::spawn(sys::Options { interval_ms: 1000, per_process_net: true, sensors: true });
-    let mut n = 0;
-    while let Ok(m) = h.rx.recv() {
-        if let sys::CollectorMsg::Snapshot(s) = m {
+mod actions;
+mod app;
+mod fmt;
+mod history;
+mod sys;
+mod table;
+mod ui;
+
+use std::io::Write;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+use clap::Parser;
+use ratatui::crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind};
+use ratatui::crossterm::execute;
+
+use app::{App, StartOptions, Tab};
+use sys::{CollectorHandle, CollectorMsg, Options};
+use table::{Col, Preset, ViewMode};
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "kestrel",
+    version,
+    about = "A deep, low-overhead resource monitor for macOS",
+    long_about = "kestrel shows every running process and what it is using: CPU, memory footprint, \
+                  measured power, GPU, disk and network I/O, wakeups, threads and open files, plus \
+                  system-wide CPU, memory pressure, Apple Silicon power rails, temperatures, fans \
+                  and battery health. No sudo required; run with sudo to see counters for other \
+                  users' processes."
+)]
+struct Cli {
+    /// Update interval in milliseconds (250-10000).
+    #[arg(short, long, default_value_t = 1000)]
+    interval: u64,
+
+    /// Start on this tab: overview, processes, network, disk, power.
+    #[arg(short, long, default_value = "overview")]
+    tab: String,
+
+    /// Process column view: general, cpu, memory, energy, disk, network, gpu.
+    #[arg(short = 'V', long, default_value = "general")]
+    view: String,
+
+    /// Sort column, e.g. cpu, memory, power, pid, name, disk, net.
+    #[arg(short, long)]
+    sort: Option<String>,
+
+    /// Start in tree view.
+    #[arg(long, conflicts_with = "apps")]
+    tree: bool,
+
+    /// Start with helpers grouped under their app.
+    #[arg(long)]
+    apps: bool,
+
+    /// Initial process filter.
+    #[arg(short, long, default_value = "")]
+    filter: String,
+
+    /// Disable colours (also honoured: NO_COLOR environment variable).
+    #[arg(long)]
+    mono: bool,
+
+    /// Don't run nettop for per-process network usage.
+    #[arg(long)]
+    no_net_procs: bool,
+
+    /// Don't read power/temperature sensors.
+    #[arg(long)]
+    no_sensors: bool,
+
+    /// Print one snapshot as JSON and exit.
+    #[arg(long)]
+    json: bool,
+
+    /// Stream snapshots as newline-delimited JSON every interval.
+    #[arg(long, conflicts_with = "json")]
+    stream: bool,
+
+    /// With --stream, stop after this many samples.
+    #[arg(long)]
+    count: Option<u64>,
+}
+
+fn parse_sort(s: &str) -> Option<Col> {
+    match s.to_ascii_lowercase().as_str() {
+        "cpu" => Some(Col::Cpu),
+        "mem" | "memory" => Some(Col::Mem),
+        "power" | "energy" => Some(Col::Power),
+        "gpu" => Some(Col::Gpu),
+        "disk" | "io" => Some(Col::DiskRate),
+        "net" | "network" => Some(Col::NetRate),
+        "pid" => Some(Col::Pid),
+        "name" => Some(Col::Name),
+        "threads" => Some(Col::Threads),
+        "time" => Some(Col::CpuTime),
+        "wakeups" => Some(Col::Wakeups),
+        other => Col::by_name(other),
+    }
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    if !cfg!(target_os = "macos") {
+        bail!("kestrel only runs on macOS");
+    }
+    let interval = cli.interval.clamp(250, 10_000);
+    let opts = Options {
+        interval_ms: interval,
+        per_process_net: !cli.no_net_procs,
+        sensors: !cli.no_sensors,
+    };
+
+    if cli.json || cli.stream {
+        return run_json(opts, cli.stream, cli.count);
+    }
+
+    let tab = Tab::by_name(&cli.tab).with_context(|| format!("unknown tab '{}'", cli.tab))?;
+    let preset = Preset::by_name(&cli.view).with_context(|| format!("unknown view '{}'", cli.view))?;
+    let sort = match &cli.sort {
+        Some(s) => Some(parse_sort(s).with_context(|| format!("unknown sort column '{s}'"))?),
+        None => None,
+    };
+    let mode = if cli.tree {
+        ViewMode::Tree
+    } else if cli.apps {
+        ViewMode::Apps
+    } else {
+        ViewMode::Flat
+    };
+    let mono = cli.mono || std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
+    let theme = if mono { ui::theme::Theme::mono() } else { ui::theme::Theme::dark() };
+    let start = StartOptions { tab, preset, sort, mode, filter: cli.filter.clone(), theme };
+    run_tui(opts, start)
+}
+
+fn run_json(opts: Options, stream: bool, count: Option<u64>) -> Result<()> {
+    let handle = CollectorHandle::spawn(opts);
+    let mut n = 0u64;
+    let stdout = std::io::stdout();
+    loop {
+        let msg = handle.rx.recv().context("collector stopped")?;
+        let CollectorMsg::Snapshot(s) = msg else { continue };
+        // The first published snapshot already has deltas (the collector primes itself).
+        // Wait one more for sensor data in one-shot mode.
+        if !stream && s.sensors.is_none() && n < 2 {
             n += 1;
-            if n == 3 {
-                println!("{}", serde_json::to_string_pretty(&*s).unwrap());
-                break;
+            continue;
+        }
+        let mut out = stdout.lock();
+        if stream {
+            serde_json::to_writer(&mut out, &*s)?;
+            writeln!(out)?;
+        } else {
+            serde_json::to_writer_pretty(&mut out, &*s)?;
+            writeln!(out)?;
+            return Ok(());
+        }
+        out.flush()?;
+        n += 1;
+        if count.is_some_and(|c| n >= c) {
+            return Ok(());
+        }
+    }
+}
+
+fn restore_terminal() {
+    let _ = execute!(std::io::stdout(), DisableMouseCapture);
+    ratatui::restore();
+}
+
+fn run_tui(opts: Options, start: StartOptions) -> Result<()> {
+    let handle = CollectorHandle::spawn(opts);
+    // Wait for static system info (fast) before starting the UI.
+    let info = loop {
+        match handle.rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(CollectorMsg::Info(i)) => break *i,
+            Ok(_) => continue,
+            Err(_) => bail!("collector failed to start"),
+        }
+    };
+
+    // Restore the terminal on panic before printing the panic message.
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        restore_terminal();
+        prev_hook(info);
+    }));
+
+    let mut terminal = ratatui::init();
+    let _ = execute!(std::io::stdout(), EnableMouseCapture);
+    let mut app = App::new(handle, info, start);
+    let result = event_loop(&mut terminal, &mut app);
+    restore_terminal();
+    result
+}
+
+fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
+    let mut needs_draw = true;
+    let mut last_draw = Instant::now();
+    loop {
+        // Drain all pending snapshots; keep only the newest for display.
+        loop {
+            match app.collector.rx.try_recv() {
+                Ok(CollectorMsg::Snapshot(s)) => {
+                    app.on_snapshot(s);
+                    needs_draw = true;
+                }
+                Ok(CollectorMsg::Info(i)) => app.info = *i,
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => bail!("data collector stopped unexpectedly"),
             }
+        }
+        // Status messages expire; redraw occasionally so they disappear.
+        if app.status.is_some() && last_draw.elapsed() > Duration::from_millis(500) {
+            needs_draw = true;
+        }
+        if needs_draw {
+            terminal.draw(|f| ui::draw(f, app))?;
+            needs_draw = false;
+            last_draw = Instant::now();
+        }
+        if event::poll(Duration::from_millis(50))? {
+            // Handle a burst of events before redrawing.
+            loop {
+                match event::read()? {
+                    Event::Key(k) if k.kind != KeyEventKind::Release => app.on_key(k),
+                    Event::Mouse(m) => app.on_mouse(m),
+                    Event::Resize(_, _) => {}
+                    _ => {}
+                }
+                needs_draw = true;
+                if app.quit || !event::poll(Duration::ZERO)? {
+                    break;
+                }
+            }
+        }
+        if app.quit {
+            app.collector.paused.store(false, Ordering::Relaxed);
+            return Ok(());
         }
     }
 }

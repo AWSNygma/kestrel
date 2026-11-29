@@ -2,8 +2,6 @@
 
 #![allow(deprecated)] // libc's mach bindings are deprecated in favour of mach2 but remain correct.
 
-use std::ffi::c_int;
-
 use super::types::{CoreLoad, CpuStats, MemStats, SystemInfo};
 use super::util::{self, delta};
 
@@ -270,10 +268,4 @@ impl MemCollector {
         m.available_pct = util::sysctl_int("kern.memorystatus_level").unwrap_or(100).clamp(0, 100) as u8;
         m
     }
-}
-
-/// Number of logical CPUs, for normalising per-process CPU.
-pub fn ncpu() -> usize {
-    // SAFETY: sysconf is always safe.
-    (unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) } as c_int).max(1) as usize
 }

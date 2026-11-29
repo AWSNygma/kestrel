@@ -255,6 +255,8 @@ pub struct Process {
     pub priority: i32,
     pub translated: bool,
     pub restricted: bool,
+    /// CPU and memory for this restricted process come from `ps` (RSS, not footprint).
+    pub estimated: bool,
 
     pub cpu_pct: Option<f32>,
     pub cpu_time_ns: Option<u64>,
