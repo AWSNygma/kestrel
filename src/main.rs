@@ -10,7 +10,7 @@ mod table;
 mod ui;
 
 use std::io::Write;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -244,6 +244,7 @@ fn run_tui(opts: Options, start: StartOptions, save_config: bool) -> Result<()> 
         prev_hook(info);
     }));
 
+    install_signal_handlers();
     let mut terminal = ratatui::init();
     let _ = execute!(std::io::stdout(), EnableMouseCapture);
     let mut app = App::new(handle, info, start);
@@ -253,6 +254,27 @@ fn run_tui(opts: Options, start: StartOptions, save_config: bool) -> Result<()> 
         config::save(&app.to_config());
     }
     result
+}
+
+/// Set by SIGTERM/SIGHUP/SIGINT so we can exit cleanly and restore the terminal.
+static TERMINATE: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn on_terminate(_: libc::c_int) {
+    // Only an atomic store: async-signal-safe.
+    TERMINATE.store(true, Ordering::Relaxed);
+}
+
+fn install_signal_handlers() {
+    for sig in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT, libc::SIGQUIT] {
+        // SAFETY: installing a handler that only performs an atomic store.
+        unsafe {
+            let mut sa: libc::sigaction = std::mem::zeroed();
+            sa.sa_sigaction = on_terminate as *const () as usize;
+            sa.sa_flags = libc::SA_RESTART;
+            libc::sigemptyset(&mut sa.sa_mask);
+            libc::sigaction(sig, &sa, std::ptr::null_mut());
+        }
+    }
 }
 
 fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
@@ -297,7 +319,7 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
                 }
             }
         }
-        if app.quit {
+        if app.quit || TERMINATE.load(Ordering::Relaxed) {
             app.collector.paused.store(false, Ordering::Relaxed);
             return Ok(());
         }

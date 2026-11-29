@@ -182,7 +182,7 @@ impl ProcCollector {
             // Dynamic counters.
             let ru = rusage(pid);
             let ti = taskinfo(pid);
-            p.restricted = ru.is_none() && pid != 0;
+            p.restricted = ru.is_none();
             if pid == 0 {
                 p.name = Arc::from("kernel_task");
             }
