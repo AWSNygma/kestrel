@@ -143,7 +143,8 @@ Without root, the kernel won't return counters for other users' processes (about
 
 - **Stability:** each sub-collector runs inside its own panic guard, so one failing source produces a warning without stopping the others. All FFI buffers are size-checked and parsed with bounds-checked readers. Counter resets and pid reuse are handled by keying on (pid, start time). Helper processes have hard timeouts and back off when they fail. The terminal is restored on panic.
 - **Bounded memory:** history is kept in fixed-size ring buffers, and data for exited processes is pruned on every sample.
-- **Tests:** unit tests cover parsers, table building (sorting, tree, cycles in the ppid graph, grouping, filters) and formatting, and a render test draws every screen and dialog against live data at several terminal sizes, down to 40x10.
+- **Tests:** unit tests cover parsers, table building (sorting, tree, cycles in the ppid graph, grouping, filters), signal targeting, config handling and formatting. A render test draws every screen and dialog against live data at several terminal sizes, down to 40x10.
+- **Fuzzing and soak:** `scripts/pty_fuzz.py` drives the real binary in a pseudo-terminal with random keys, mouse events and resizes down to 20x5, and fails if it exits early. Over 7,000 events produced no crashes. `scripts/pty_smoke.py` measures CPU overhead and checks for a clean exit with no leftover helper processes. At four samples a second, memory levels off at about 39 MiB once the history buffers fill.
 
 ## Prior art
 
