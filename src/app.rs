@@ -97,14 +97,17 @@ pub enum Dialog {
     Help {
         scroll: u16,
     },
+    /// `pids` holds every target: just `pid`, or a whole collapsed group/subtree.
     SignalMenu {
         pid: i32,
         name: String,
+        pids: Vec<i32>,
         cursor: usize,
     },
     Confirm {
         pid: i32,
         name: String,
+        pids: Vec<i32>,
         signal: Signal,
     },
     Renice {
@@ -437,22 +440,33 @@ impl App {
     // Actions
     // ------------------------------------------------------------------
 
-    fn target(&self) -> Option<(i32, String)> {
+    /// What an action applies to: the inspected process, the selected
+    /// process, or (for a collapsed tree branch or app group) every process
+    /// in it. Returns (primary pid, label, all pids).
+    fn target(&self) -> Option<(i32, String, Vec<i32>)> {
         if let Some(d) = &self.detail {
             let name = self
                 .detail_process()
                 .map(|p| p.name.to_string())
                 .unwrap_or_default();
-            return Some((d.pid, name));
+            return Some((d.pid, name, vec![d.pid]));
         }
         if self.tab != Tab::Processes {
             return None;
         }
-        self.selected_process().map(|p| (p.pid, p.name.to_string()))
+        let p = self.selected_process()?;
+        let row = self.rows.get(self.sel)?;
+        let mut pids = vec![p.pid];
+        if row.collapsed && row.members > 1 {
+            if let Some(snap) = &self.snap {
+                pids = group_pids(snap, self.mode, p.pid);
+            }
+        }
+        Some((p.pid, p.name.to_string(), pids))
     }
 
     fn ask_signal(&mut self, sig: i32) {
-        let Some((pid, name)) = self.target() else {
+        let Some((pid, name, pids)) = self.target() else {
             return;
         };
         if actions::is_protected(pid) {
@@ -462,32 +476,45 @@ impl App {
         self.dialog = Some(Dialog::Confirm {
             pid,
             name,
+            pids,
             signal: actions::signal_by_num(sig),
         });
     }
 
-    fn do_signal(&mut self, pid: i32, name: &str, sig: Signal) {
-        match actions::send_signal(pid, sig.num) {
-            Ok(()) => {
-                self.set_status(format!("sent SIG{} to {name} ({pid})", sig.name), false);
-                self.collector.refresh_now.store(true, Ordering::Relaxed);
+    fn do_signal(&mut self, pid: i32, name: &str, pids: &[i32], sig: Signal) {
+        let mut ok = 0;
+        let mut first_err: Option<std::io::Error> = None;
+        for &p in pids {
+            match actions::send_signal(p, sig.num) {
+                Ok(()) => ok += 1,
+                Err(e) => {
+                    first_err.get_or_insert(e);
+                }
             }
-            Err(e) => {
+        }
+        if ok > 0 {
+            self.collector.refresh_now.store(true, Ordering::Relaxed);
+        }
+        let who = if pids.len() > 1 {
+            format!("{name} group ({ok}/{} processes)", pids.len())
+        } else {
+            format!("{name} ({pid})")
+        };
+        match first_err {
+            None => self.set_status(format!("sent SIG{} to {who}", sig.name), false),
+            Some(e) => {
                 let hint = if e.raw_os_error() == Some(libc::EPERM) {
                     " — try running kestrel with sudo"
                 } else {
                     ""
                 };
-                self.set_status(
-                    format!("SIG{} {name} ({pid}) failed: {e}{hint}", sig.name),
-                    true,
-                );
+                self.set_status(format!("SIG{} {who} failed: {e}{hint}", sig.name), true);
             }
         }
     }
 
     fn toggle_suspend(&mut self) {
-        let Some((pid, name)) = self.target() else {
+        let Some((pid, name, pids)) = self.target() else {
             return;
         };
         let stopped = self
@@ -495,18 +522,14 @@ impl App {
             .as_ref()
             .and_then(|s| s.processes.iter().find(|p| p.pid == pid))
             .is_some_and(|p| p.state == crate::sys::ProcState::Stopped);
-        let sig = if stopped {
-            libc::SIGCONT
-        } else {
-            libc::SIGSTOP
-        };
         if stopped {
-            self.do_signal(pid, &name, actions::signal_by_num(sig));
+            self.do_signal(pid, &name, &pids, actions::signal_by_num(libc::SIGCONT));
         } else {
             self.dialog = Some(Dialog::Confirm {
                 pid,
                 name,
-                signal: actions::signal_by_num(sig),
+                pids,
+                signal: actions::signal_by_num(libc::SIGSTOP),
             });
         }
     }
@@ -685,10 +708,11 @@ impl App {
                 );
             }
             KeyCode::Char('x') => {
-                if let Some((pid, name)) = self.target() {
+                if let Some((pid, name, pids)) = self.target() {
                     self.dialog = Some(Dialog::SignalMenu {
                         pid,
                         name,
+                        pids,
                         cursor: 0,
                     });
                 }
@@ -697,7 +721,7 @@ impl App {
             KeyCode::Delete | KeyCode::Char('X') => self.ask_signal(libc::SIGTERM),
             KeyCode::Char('z') => self.toggle_suspend(),
             KeyCode::Char('N') => {
-                if let Some((pid, name)) = self.target() {
+                if let Some((pid, name, _)) = self.target() {
                     let value = actions::get_nice(pid).unwrap_or(0);
                     self.dialog = Some(Dialog::Renice { pid, name, value });
                 }
@@ -935,11 +959,17 @@ impl App {
                 }
                 _ => {}
             },
-            Dialog::SignalMenu { pid, name, cursor } => match k.code {
+            Dialog::SignalMenu {
+                pid,
+                name,
+                pids,
+                cursor,
+            } => match k.code {
                 KeyCode::Down | KeyCode::Char('j') => {
                     self.dialog = Some(Dialog::SignalMenu {
                         pid,
                         name,
+                        pids,
                         cursor: (cursor + 1) % SIGNALS.len(),
                     })
                 }
@@ -947,6 +977,7 @@ impl App {
                     self.dialog = Some(Dialog::SignalMenu {
                         pid,
                         name,
+                        pids,
                         cursor: (cursor + SIGNALS.len() - 1) % SIGNALS.len(),
                     })
                 }
@@ -954,6 +985,7 @@ impl App {
                     self.dialog = Some(Dialog::Confirm {
                         pid,
                         name,
+                        pids,
                         signal: SIGNALS[cursor],
                     });
                 }
@@ -967,15 +999,21 @@ impl App {
                         self.dialog = Some(Dialog::Confirm {
                             pid,
                             name,
+                            pids,
                             signal: *sig,
                         });
                     }
                 }
                 _ => {}
             },
-            Dialog::Confirm { pid, name, signal } => match k.code {
+            Dialog::Confirm {
+                pid,
+                name,
+                pids,
+                signal,
+            } => match k.code {
                 KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
-                    self.do_signal(pid, &name, signal)
+                    self.do_signal(pid, &name, &pids, signal)
                 }
                 _ => self.set_status("cancelled", false),
             },
@@ -1134,5 +1172,84 @@ impl App {
             }
             _ => {}
         }
+    }
+}
+
+/// Every pid in a collapsed tree branch (the process and its descendants) or
+/// app group (the app and everything it is responsible for). Never includes
+/// kestrel itself or pids 0/1.
+pub fn group_pids(snap: &Snapshot, mode: ViewMode, root: i32) -> Vec<i32> {
+    let me = std::process::id() as i32;
+    let mut out = vec![root];
+    match mode {
+        ViewMode::Apps => {
+            out.extend(
+                snap.processes
+                    .iter()
+                    .filter(|p| p.responsible_pid == root && p.pid != root)
+                    .map(|p| p.pid),
+            );
+        }
+        ViewMode::Tree => {
+            let mut children: std::collections::HashMap<i32, Vec<i32>> = Default::default();
+            for p in &snap.processes {
+                if p.pid != p.ppid {
+                    children.entry(p.ppid).or_default().push(p.pid);
+                }
+            }
+            let mut seen = HashSet::from([root]);
+            let mut i = 0;
+            while i < out.len() && out.len() < 100_000 {
+                if let Some(k) = children.get(&out[i]) {
+                    for &c in k {
+                        if seen.insert(c) {
+                            out.push(c);
+                        }
+                    }
+                }
+                i += 1;
+            }
+        }
+        ViewMode::Flat => {}
+    }
+    out.retain(|&p| p != me && !actions::is_protected(p));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sys::Process;
+
+    fn p(pid: i32, ppid: i32, resp: i32) -> Process {
+        Process {
+            pid,
+            ppid,
+            responsible_pid: resp,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn group_targets() {
+        let me = std::process::id() as i32;
+        let snap = Snapshot {
+            processes: vec![
+                p(1, 0, 1),
+                p(10, 1, 10),
+                p(11, 10, 10),
+                p(12, 11, 10),
+                p(20, 1, 10),
+                p(me, 10, 10),
+            ],
+            ..Default::default()
+        };
+        let mut tree = group_pids(&snap, ViewMode::Tree, 10);
+        tree.sort();
+        assert_eq!(tree, vec![10, 11, 12]); // descendants, never ourselves
+        let mut apps = group_pids(&snap, ViewMode::Apps, 10);
+        apps.sort();
+        assert_eq!(apps, vec![10, 11, 12, 20]);
+        assert!(group_pids(&snap, ViewMode::Tree, 1).iter().all(|&x| x > 1));
     }
 }

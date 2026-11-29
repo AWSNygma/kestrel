@@ -473,11 +473,17 @@ fn draw_top(f: &mut Frame, app: &App, s: &Snapshot, area: Rect) {
                     Style::default().add_modifier(Modifier::BOLD),
                 ),
                 (
-                    p.cpu_pct.map_or_else(dash, |v| format!("{v:.1}")),
+                    p.cpu_pct.map_or_else(dash, |v| {
+                        format!("{}{v:.1}", if p.estimated { "~" } else { "" })
+                    }),
                     Style::default().fg(t.level(cpu / 100.0)),
                 ),
                 (
-                    p.mem_footprint.map_or_else(dash, fmt::bytes),
+                    match (p.mem_footprint, p.estimated, p.mem_resident) {
+                        (Some(m), _, _) => fmt::bytes(m),
+                        (None, true, Some(r)) => format!("~{}", fmt::bytes(r)),
+                        _ => dash(),
+                    },
                     Style::default().fg(t.mem),
                 ),
                 (

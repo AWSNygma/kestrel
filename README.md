@@ -39,7 +39,7 @@ No sudo needed. Running it with sudo adds the exact counters for processes owned
 
 **Process inspector** (press Enter): a summary of every metric with live graphs, a per-thread list with names, CPU and state, open files, network connections (TCP/UDP endpoints and state, Unix sockets), the working directory, CPU time by QoS class, and environment variables. Environment variables stay hidden until you press `E`, because they often contain secrets.
 
-**Actions:** send any signal through a menu, terminate or force kill (always asks first), suspend and resume, renice, copy the command line or pid to the clipboard, and reveal the executable in Finder. Signals to `kernel_task` and `launchd` are refused.
+**Actions:** send any signal through a menu, terminate or force kill (always asks first), suspend and resume, renice, copy the command line or pid to the clipboard, and reveal the executable in Finder. On a collapsed tree branch or app group, signals go to every process in it, so you can quit an app and all its helpers in one step. Signals to `kernel_task` and `launchd` are refused.
 
 **System views**
 - **Overview:** CPU graph with per-core meters grouped by core type (E/P/S), memory composition (app, wired, compressed with ratio, cached, free), memory pressure, swap, paging and compressor activity, GPU, power, network, disk, and the top processes.

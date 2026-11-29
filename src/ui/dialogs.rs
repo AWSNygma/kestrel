@@ -54,7 +54,10 @@ const HELP: &[(&str, &str)] = &[
     ("H / L", "scroll columns left / right"),
     ("f", "filter to the selected pid and its children"),
     ("", "ACTIONS"),
-    ("x", "send a signal (menu)"),
+    (
+        "x",
+        "send a signal (menu); on a collapsed branch or app group it targets every process in it",
+    ),
     ("Del / X", "terminate (SIGTERM, asks first)"),
     ("K", "force kill (SIGKILL, asks first)"),
     ("z", "suspend / resume (SIGSTOP / SIGCONT)"),
@@ -115,10 +118,20 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
             let s = (*scroll).min(max_scroll);
             f.render_widget(Paragraph::new(lines).scroll((s, 0)), inner);
         }
-        Dialog::SignalMenu { pid, name, cursor } => {
-            let r = centered(area, 52, SIGNALS.len() as u16 + 4);
+        Dialog::SignalMenu {
+            pid,
+            name,
+            pids,
+            cursor,
+        } => {
+            let r = centered(area, 56, SIGNALS.len() as u16 + 4);
             f.render_widget(Clear, r);
-            let block = panel(format!(" Send signal to {name} ({pid}) "), &t);
+            let title = if pids.len() > 1 {
+                format!(" Send signal to {name} + {} related ", pids.len() - 1)
+            } else {
+                format!(" Send signal to {name} ({pid}) ")
+            };
+            let block = panel(title, &t);
             let inner = block.inner(r);
             f.render_widget(block, r);
             let mut lines: Vec<Line> = SIGNALS
@@ -147,8 +160,13 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
             )));
             f.render_widget(Paragraph::new(lines), inner);
         }
-        Dialog::Confirm { pid, name, signal } => {
-            let r = centered(area, 56, 7);
+        Dialog::Confirm {
+            pid,
+            name,
+            pids,
+            signal,
+        } => {
+            let r = centered(area, 60, 8);
             f.render_widget(Clear, r);
             let danger = matches!(
                 signal.num,
@@ -170,7 +188,11 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
                     ),
                     Span::raw(" to "),
                     Span::styled(name.clone(), Style::default().add_modifier(Modifier::BOLD)),
-                    Span::raw(format!(" (pid {pid})?")),
+                    Span::raw(if pids.len() > 1 {
+                        format!(" and {} related processes?", pids.len() - 1)
+                    } else {
+                        format!(" (pid {pid})?")
+                    }),
                 ]),
                 Line::from(Span::styled(signal.help, t.dim())),
                 Line::default(),
