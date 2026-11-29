@@ -1,6 +1,7 @@
 //! Data collection. A dedicated thread samples everything on a fixed interval
 //! and publishes immutable `Snapshot`s; the UI never blocks on collection.
 
+pub mod assertions;
 pub mod battery;
 pub mod detail;
 pub mod disk;
@@ -17,7 +18,7 @@ pub mod util;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::time::{Duration, Instant};
 
 pub use types::*;
@@ -43,6 +44,7 @@ pub struct Collector {
     last_self_cpu: u64,
     battery_tick: u64,
     battery: Option<Battery>,
+    assertions: std::collections::HashMap<i32, Vec<assertions::Assertion>>,
 }
 
 impl Collector {
@@ -66,6 +68,7 @@ impl Collector {
             last_self_cpu: util::self_cpu_ns(),
             battery_tick: 0,
             battery: None,
+            assertions: Default::default(),
         }
     }
 
@@ -86,9 +89,18 @@ impl Collector {
             self.procs.sample(&net_pids, &gpu_pids, &ps_info)
         });
 
-        // Battery changes slowly; read it every 5th sample.
+        // Battery and power assertions change slowly; read them every 5th sample.
         if self.battery_tick % 5 == 0 {
             self.battery = guard("battery", &mut warnings, battery::sample);
+            self.assertions = guard("power assertions", &mut warnings, assertions::by_pid);
+        }
+        let mut processes = processes;
+        if !self.assertions.is_empty() {
+            for p in &mut processes {
+                if let Some(a) = self.assertions.get(&p.pid) {
+                    p.assertions = a.clone();
+                }
+            }
         }
         self.battery_tick += 1;
 
@@ -168,7 +180,8 @@ pub struct CollectorHandle {
 
 impl CollectorHandle {
     pub fn spawn(opts: Options) -> Self {
-        let (tx, rx): (Sender<CollectorMsg>, _) = mpsc::channel();
+        // Bounded so a stalled UI can't make snapshots pile up in memory.
+        let (tx, rx): (SyncSender<CollectorMsg>, _) = mpsc::sync_channel(2);
         let interval_ms = Arc::new(AtomicU64::new(opts.interval_ms.clamp(100, 60_000)));
         let paused = Arc::new(AtomicBool::new(false));
         let refresh_now = Arc::new(AtomicBool::new(false));
@@ -197,8 +210,12 @@ impl CollectorHandle {
                         break;
                     }
                     let snap = c.sample();
-                    if tx.send(CollectorMsg::Snapshot(Arc::new(snap))).is_err() {
-                        break;
+                    // Never block: if the UI is behind, drop this sample (the
+                    // next one supersedes it). Blocking here could deadlock
+                    // shutdown, which joins this thread while holding the receiver.
+                    match tx.try_send(CollectorMsg::Snapshot(Arc::new(snap))) {
+                        Ok(()) | Err(mpsc::TrySendError::Full(_)) => {}
+                        Err(mpsc::TrySendError::Disconnected(_)) => break,
                     }
                     let start = Instant::now();
                     loop {

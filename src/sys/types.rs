@@ -299,6 +299,23 @@ pub struct Process {
     pub syscalls_rate: Option<f64>,
     pub mach_msgs_rate: Option<f64>,
     pub open_files: Option<u32>,
+    /// Power assertions held by this process (e.g. preventing sleep).
+    pub assertions: Vec<super::assertions::Assertion>,
+}
+
+impl Process {
+    /// "display" or "system" if this process is keeping the Mac awake.
+    pub fn prevents_sleep(&self) -> Option<&'static str> {
+        let mut best = None;
+        for a in &self.assertions {
+            match a.blocks() {
+                Some("display") => return Some("display"),
+                Some(x) => best = Some(x),
+                None => {}
+            }
+        }
+        best
+    }
 }
 
 impl Process {

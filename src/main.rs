@@ -2,6 +2,7 @@
 
 mod actions;
 mod app;
+mod config;
 mod fmt;
 mod history;
 mod sys;
@@ -35,17 +36,17 @@ use table::{Col, Preset, ViewMode};
                   users' processes."
 )]
 struct Cli {
-    /// Update interval in milliseconds (250-10000).
-    #[arg(short, long, default_value_t = 1000)]
-    interval: u64,
+    /// Update interval in milliseconds (250-10000) [default: 1000].
+    #[arg(short, long)]
+    interval: Option<u64>,
 
     /// Start on this tab: overview, processes, network, disk, power.
-    #[arg(short, long, default_value = "overview")]
-    tab: String,
+    #[arg(short, long)]
+    tab: Option<String>,
 
     /// Process column view: general, cpu, memory, energy, disk, network, gpu.
-    #[arg(short = 'V', long, default_value = "general")]
-    view: String,
+    #[arg(short = 'V', long)]
+    view: Option<String>,
 
     /// Sort column, e.g. cpu, memory, power, pid, name, disk, net.
     #[arg(short, long)]
@@ -58,6 +59,14 @@ struct Cli {
     /// Start with helpers grouped under their app.
     #[arg(long)]
     apps: bool,
+
+    /// Start in flat view (overrides a saved tree/app view).
+    #[arg(long, conflicts_with_all = ["tree", "apps"])]
+    flat: bool,
+
+    /// Don't load or save preferences (~/.config/kestrel/config.json).
+    #[arg(long)]
+    no_config: bool,
 
     /// Initial process filter.
     #[arg(short, long, default_value = "")]
@@ -110,7 +119,12 @@ fn main() -> Result<()> {
     if !cfg!(target_os = "macos") {
         bail!("kestrel only runs on macOS");
     }
-    let interval = cli.interval.clamp(250, 10_000);
+    let cfg = if cli.no_config {
+        config::Config::default()
+    } else {
+        config::load()
+    };
+    let interval = cli.interval.unwrap_or(cfg.interval_ms).clamp(250, 10_000);
     let opts = Options {
         interval_ms: interval,
         per_process_net: !cli.no_net_procs,
@@ -121,19 +135,38 @@ fn main() -> Result<()> {
         return run_json(opts, cli.stream, cli.count);
     }
 
-    let tab = Tab::by_name(&cli.tab).with_context(|| format!("unknown tab '{}'", cli.tab))?;
-    let preset =
-        Preset::by_name(&cli.view).with_context(|| format!("unknown view '{}'", cli.view))?;
-    let sort = match &cli.sort {
-        Some(s) => Some(parse_sort(s).with_context(|| format!("unknown sort column '{s}'"))?),
-        None => None,
+    let tab = match &cli.tab {
+        Some(t) => Tab::by_name(t).with_context(|| format!("unknown tab '{t}'"))?,
+        None => cfg.tab,
+    };
+    // An explicit --view resets columns and sort to that view's defaults.
+    let (preset, columns, saved_sort, saved_desc) = match &cli.view {
+        Some(v) => {
+            let p = Preset::by_name(v).with_context(|| format!("unknown view '{v}'"))?;
+            (p, None, None, None)
+        }
+        None => (
+            cfg.preset,
+            Some(cfg.columns.clone()),
+            cfg.sort,
+            Some(cfg.desc),
+        ),
+    };
+    let (sort, desc) = match &cli.sort {
+        Some(s) => {
+            let c = parse_sort(s).with_context(|| format!("unknown sort column '{s}'"))?;
+            (Some(c), None)
+        }
+        None => (saved_sort, saved_desc),
     };
     let mode = if cli.tree {
         ViewMode::Tree
     } else if cli.apps {
         ViewMode::Apps
-    } else {
+    } else if cli.flat {
         ViewMode::Flat
+    } else {
+        cfg.mode
     };
     let mono = cli.mono || std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
     let theme = if mono {
@@ -144,12 +177,16 @@ fn main() -> Result<()> {
     let start = StartOptions {
         tab,
         preset,
+        columns,
         sort,
+        desc,
         mode,
         filter: cli.filter.clone(),
         theme,
+        only_mine: cfg.only_mine,
+        cpu_whole_machine: cfg.cpu_whole_machine,
     };
-    run_tui(opts, start)
+    run_tui(opts, start, !cli.no_config)
 }
 
 fn run_json(opts: Options, stream: bool, count: Option<u64>) -> Result<()> {
@@ -189,7 +226,7 @@ fn restore_terminal() {
     ratatui::restore();
 }
 
-fn run_tui(opts: Options, start: StartOptions) -> Result<()> {
+fn run_tui(opts: Options, start: StartOptions, save_config: bool) -> Result<()> {
     let handle = CollectorHandle::spawn(opts);
     // Wait for static system info (fast) before starting the UI.
     let info = loop {
@@ -212,6 +249,9 @@ fn run_tui(opts: Options, start: StartOptions) -> Result<()> {
     let mut app = App::new(handle, info, start);
     let result = event_loop(&mut terminal, &mut app);
     restore_terminal();
+    if save_config && result.is_ok() {
+        config::save(&app.to_config());
+    }
     result
 }
 

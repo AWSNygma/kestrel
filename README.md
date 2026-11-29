@@ -26,7 +26,7 @@ No sudo needed. Running it with sudo adds the exact counters for processes owned
 |---|---|
 | CPU | CPU%, CPU time, time spent waiting for a core, share of time on performance cores, instructions per cycle, threads, context switches, syscalls, Mach messages, nice, priority |
 | Memory | physical footprint (the number Activity Monitor shows), resident, peak, virtual, wired, Neural Engine footprint, page faults |
-| Energy | measured power in watts from the kernel's per-process energy counters, total energy since launch, wakeups per second |
+| Energy | measured power in watts from the kernel's per-process energy counters, total energy since launch, wakeups per second, whether the process is keeping the system or display awake |
 | GPU | GPU busy %, total GPU time |
 | Disk | read/write rates and lifetime totals, open file descriptors |
 | Network | receive/send rates and totals per process |
@@ -73,6 +73,7 @@ kestrel [OPTIONS]
   -s, --sort <COL>      cpu, memory, power, gpu, disk, net, pid, name, threads, time, wakeups
       --tree            start in tree view
       --apps            start with helpers grouped by app
+      --flat            start in the flat list (overrides a saved view)
   -f, --filter <TEXT>   initial filter
       --mono            no colours (NO_COLOR is honoured too)
       --no-net-procs    don't run nettop for per-process network usage
@@ -80,7 +81,10 @@ kestrel [OPTIONS]
       --json            print one snapshot as JSON and exit
       --stream          print NDJSON snapshots every interval
       --count <N>       with --stream, stop after N samples
+      --no-config       don't load or save preferences
 ```
+
+kestrel remembers your tab, column view, columns, sort, layout and interval in `~/.config/kestrel/config.json` (or `$XDG_CONFIG_HOME/kestrel/config.json`). Command-line flags take precedence over saved preferences.
 
 ### Keys
 
@@ -131,6 +135,7 @@ kestrel calls macOS kernel and IOKit interfaces directly; it does not parse `top
 | Interfaces | `sysctl(NET_RT_IFLIST2)` (64-bit counters), `getifaddrs` |
 | Power, temperatures, fans, frequencies | IOReport and SMC via the [macmon](https://github.com/vladkens/macmon) library |
 | Battery | `AppleSmartBattery` |
+| Sleep prevention | `IOPMCopyAssertionsByProcess` (the data behind `pmset -g assertions`) |
 
 Without root, the kernel won't return counters for other users' processes (about 250 system daemons on a typical Mac). For those processes kestrel runs the setuid `/bin/ps` every 2 seconds to get CPU time and resident memory. The table marks these values with `~`. Run `sudo kestrel` to get exact values for every process.
 

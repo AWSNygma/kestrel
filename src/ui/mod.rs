@@ -266,10 +266,14 @@ mod tests {
         let start = StartOptions {
             tab: Tab::Overview,
             preset: Preset::General,
+            columns: None,
             sort: None,
+            desc: None,
             mode: ViewMode::Flat,
             filter: String::new(),
             theme: super::theme::Theme::dark(),
+            only_mine: false,
+            cpu_whole_machine: false,
         };
         let mut app = App::new(h, info, start);
         let mut got = 0;

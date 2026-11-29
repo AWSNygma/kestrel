@@ -17,7 +17,7 @@ use crate::sys::{CollectorHandle, Snapshot, SystemInfo};
 use crate::table::{self, BuildParams, Col, PRESETS, Preset, Row, ViewMode};
 use crate::ui::theme::Theme;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Tab {
     Overview,
     Processes,
@@ -178,15 +178,24 @@ pub struct App {
 pub struct StartOptions {
     pub tab: Tab,
     pub preset: Preset,
+    pub columns: Option<Vec<Col>>,
     pub sort: Option<Col>,
+    pub desc: Option<bool>,
     pub mode: ViewMode,
     pub filter: String,
     pub theme: Theme,
+    pub only_mine: bool,
+    pub cpu_whole_machine: bool,
 }
 
 impl App {
     pub fn new(collector: CollectorHandle, info: SystemInfo, opts: StartOptions) -> Self {
         let sort = opts.sort.unwrap_or(opts.preset.default_sort());
+        let desc = opts.desc.unwrap_or(sort.default_desc());
+        let columns = opts
+            .columns
+            .filter(|c| !c.is_empty())
+            .unwrap_or_else(|| opts.preset.columns().to_vec());
         Self {
             info,
             snap: None,
@@ -196,14 +205,14 @@ impl App {
             collector,
             tab: opts.tab,
             preset: opts.preset,
-            columns: opts.preset.columns().to_vec(),
+            columns,
             sort,
-            desc: sort.default_desc(),
+            desc,
             mode: opts.mode,
             filter: opts.filter,
             filter_editing: false,
-            only_mine: false,
-            cpu_whole_machine: false,
+            only_mine: opts.only_mine,
+            cpu_whole_machine: opts.cpu_whole_machine,
             collapsed: HashSet::new(),
             expanded: HashSet::new(),
             rows: Vec::new(),
@@ -222,6 +231,21 @@ impl App {
             // SAFETY: getuid is always safe.
             my_uid: unsafe { libc::getuid() },
             last_click: None,
+        }
+    }
+
+    /// Current preferences, for saving on exit.
+    pub fn to_config(&self) -> crate::config::Config {
+        crate::config::Config {
+            interval_ms: self.interval(),
+            tab: self.tab,
+            preset: self.preset,
+            columns: self.columns.clone(),
+            sort: Some(self.sort),
+            desc: self.desc,
+            mode: self.mode,
+            only_mine: self.only_mine,
+            cpu_whole_machine: self.cpu_whole_machine,
         }
     }
 

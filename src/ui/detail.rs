@@ -262,6 +262,18 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
                     &t,
                 ),
             ]);
+            for a in p.assertions.iter().take(4) {
+                let label = match a.blocks() {
+                    Some(b) => format!("keeps {b} awake"),
+                    None => a.kind.clone(),
+                };
+                r.push(kv_styled(
+                    "Assertion",
+                    format!("{label}: {}", a.name),
+                    Style::default().fg(t.warn),
+                    &t,
+                ));
+            }
             if let Some(q) = &d.data.qos {
                 let total = (q.user_interactive_ns
                     + q.user_initiated_ns

@@ -136,6 +136,11 @@ fn convert(obj: &CFType, depth: usize) -> Option<Value> {
     }
 }
 
+/// Convert any CoreFoundation object (dictionary keys must be strings).
+pub fn to_value(obj: &CFType) -> Option<Value> {
+    convert(obj, 0)
+}
+
 /// An owned IOKit registry entry, released on drop.
 pub struct Entry(io_object_t);
 

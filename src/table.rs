@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use crate::fmt;
 use crate::sys::{Process, Snapshot};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Col {
     Pid,
     Ppid,
@@ -47,6 +47,7 @@ pub enum Col {
     Nice,
     Prio,
     Kind,
+    Sleep,
     Started,
     Command,
 }
@@ -92,6 +93,7 @@ impl Col {
             Col::Nice => "NI",
             Col::Prio => "PRI",
             Col::Kind => "Kind",
+            Col::Sleep => "Awake",
             Col::Started => "Started",
             Col::Command => "Command",
         }
@@ -137,6 +139,7 @@ impl Col {
             Col::Nice => "nice value",
             Col::Prio => "scheduling priority",
             Col::Kind => "Apple (native) or Intel (Rosetta)",
+            Col::Sleep => "power assertion keeping the system or display awake",
             Col::Started => "start time",
             Col::Command => "full command line",
         }
@@ -166,6 +169,7 @@ impl Col {
             Col::State => 1,
             Col::Nice | Col::Prio => 3,
             Col::Kind => 6,
+            Col::Sleep => 7,
             Col::Started => 6,
             Col::Command => 20,
         }
@@ -174,7 +178,13 @@ impl Col {
     pub fn right_aligned(self) -> bool {
         !matches!(
             self,
-            Col::Name | Col::User | Col::State | Col::Kind | Col::Command | Col::Started
+            Col::Name
+                | Col::User
+                | Col::State
+                | Col::Kind
+                | Col::Sleep
+                | Col::Command
+                | Col::Started
         )
     }
 
@@ -237,11 +247,12 @@ pub const ALL_COLS: &[Col] = &[
     Col::Nice,
     Col::Prio,
     Col::Kind,
+    Col::Sleep,
     Col::Started,
     Col::Command,
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Preset {
     General,
     Cpu,
@@ -331,6 +342,7 @@ impl Preset {
                 Col::Cpu,
                 Col::PerfShare,
                 Col::Gpu,
+                Col::Sleep,
                 Col::Kind,
                 Col::Command,
             ],
@@ -533,7 +545,7 @@ impl Agg {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ViewMode {
     Flat,
     Tree,
@@ -618,6 +630,7 @@ fn cmp_rows(procs: &[Process], a: &Row, b: &Row, sort: Col, desc: bool) -> Order
         Col::Nice => pa.nice.cmp(&pb.nice),
         Col::Prio => pa.priority.cmp(&pb.priority),
         Col::Kind => pa.translated.cmp(&pb.translated),
+        Col::Sleep => pa.prevents_sleep().cmp(&pb.prevents_sleep()),
         Col::Started => pa.start_time.cmp(&pb.start_time),
         Col::PerfShare => cmp_opt(
             pa.perf_core_share.map(|v| v as f64),
@@ -970,6 +983,7 @@ pub fn cell_text(c: Col, row: &Row, p: &Process, now_unix: u64, cpu_div: f64) ->
                 "Apple".into()
             }
         }
+        Col::Sleep => p.prevents_sleep().unwrap_or("").to_string(),
         Col::Started => fmt::local_time(p.start_time, now_unix),
         Col::Command => p.command.to_string(),
     }

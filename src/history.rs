@@ -6,7 +6,8 @@ use crate::sys::Snapshot;
 
 #[derive(Clone, Debug)]
 pub struct Series {
-    data: VecDeque<f64>,
+    // f32 halves memory; graphs don't need more precision.
+    data: VecDeque<f32>,
     cap: usize,
 }
 
@@ -21,13 +22,14 @@ impl Series {
         if self.data.len() == self.cap {
             self.data.pop_front();
         }
-        self.data.push_back(if v.is_finite() { v } else { 0.0 });
+        self.data
+            .push_back(if v.is_finite() { v as f32 } else { 0.0 });
     }
     pub fn last(&self) -> f64 {
-        self.data.back().copied().unwrap_or(0.0)
+        self.data.back().copied().unwrap_or(0.0) as f64
     }
     pub fn max(&self) -> f64 {
-        self.data.iter().copied().fold(0.0, f64::max)
+        self.data.iter().copied().fold(0.0f32, f32::max) as f64
     }
     #[cfg(test)]
     pub fn len(&self) -> usize {
@@ -36,19 +38,19 @@ impl Series {
     /// The newest `n` values, oldest first.
     pub fn tail(&self, n: usize) -> impl Iterator<Item = f64> + '_ {
         let skip = self.data.len().saturating_sub(n);
-        self.data.iter().skip(skip).copied()
+        self.data.iter().skip(skip).map(|&v| v as f64)
     }
     pub fn avg(&self) -> f64 {
         if self.data.is_empty() {
             0.0
         } else {
-            self.data.iter().sum::<f64>() / self.data.len() as f64
+            self.data.iter().map(|&v| v as f64).sum::<f64>() / self.data.len() as f64
         }
     }
 }
 
 pub const SYS_CAP: usize = 900;
-const PROC_CAP: usize = 180;
+const PROC_CAP: usize = 120;
 
 pub struct SysHistory {
     pub cpu: Series,
