@@ -155,7 +155,12 @@ impl Col {
             Col::Power => 8,
             Col::Energy => 8,
             Col::Wakeups | Col::Faults | Col::Csw | Col::Syscalls | Col::Msgs => 8,
-            Col::DiskRate | Col::DiskRead | Col::DiskWrite | Col::NetRate | Col::NetRx | Col::NetTx => 9,
+            Col::DiskRate
+            | Col::DiskRead
+            | Col::DiskWrite
+            | Col::NetRate
+            | Col::NetRx
+            | Col::NetTx => 9,
             Col::DiskReadTotal | Col::DiskWriteTotal | Col::NetRxTotal | Col::NetTxTotal => 8,
             Col::Fds => 5,
             Col::State => 1,
@@ -167,30 +172,73 @@ impl Col {
     }
 
     pub fn right_aligned(self) -> bool {
-        !matches!(self, Col::Name | Col::User | Col::State | Col::Kind | Col::Command | Col::Started)
+        !matches!(
+            self,
+            Col::Name | Col::User | Col::State | Col::Kind | Col::Command | Col::Started
+        )
     }
 
     /// Text columns sort ascending by default; numbers sort descending.
     pub fn default_desc(self) -> bool {
-        !matches!(self, Col::Name | Col::User | Col::Command | Col::Kind | Col::State | Col::Pid | Col::Ppid)
+        !matches!(
+            self,
+            Col::Name | Col::User | Col::Command | Col::Kind | Col::State | Col::Pid | Col::Ppid
+        )
     }
 
     pub fn by_name(s: &str) -> Option<Col> {
         let s = s.to_ascii_lowercase();
         ALL_COLS.iter().copied().find(|c| {
-            c.title().to_ascii_lowercase().trim_end_matches(['%', '/', 's']) == s.trim_end_matches(['%', '/', 's'])
+            c.title()
+                .to_ascii_lowercase()
+                .trim_end_matches(['%', '/', 's'])
+                == s.trim_end_matches(['%', '/', 's'])
                 || format!("{c:?}").to_ascii_lowercase() == s
         })
     }
 }
 
 pub const ALL_COLS: &[Col] = &[
-    Col::Pid, Col::Ppid, Col::Name, Col::User, Col::Cpu, Col::CpuTime, Col::CpuWait, Col::PerfShare, Col::Ipc,
-    Col::Threads, Col::Mem, Col::Resident, Col::Virtual, Col::Peak, Col::Power, Col::Energy, Col::Wakeups,
-    Col::Gpu, Col::GpuTime, Col::DiskRate, Col::DiskRead, Col::DiskWrite, Col::DiskReadTotal,
-    Col::DiskWriteTotal, Col::NetRate, Col::NetRx, Col::NetTx, Col::NetRxTotal, Col::NetTxTotal, Col::Fds,
-    Col::Faults, Col::Csw, Col::Syscalls, Col::Msgs, Col::State, Col::Nice, Col::Prio, Col::Kind,
-    Col::Started, Col::Command,
+    Col::Pid,
+    Col::Ppid,
+    Col::Name,
+    Col::User,
+    Col::Cpu,
+    Col::CpuTime,
+    Col::CpuWait,
+    Col::PerfShare,
+    Col::Ipc,
+    Col::Threads,
+    Col::Mem,
+    Col::Resident,
+    Col::Virtual,
+    Col::Peak,
+    Col::Power,
+    Col::Energy,
+    Col::Wakeups,
+    Col::Gpu,
+    Col::GpuTime,
+    Col::DiskRate,
+    Col::DiskRead,
+    Col::DiskWrite,
+    Col::DiskReadTotal,
+    Col::DiskWriteTotal,
+    Col::NetRate,
+    Col::NetRx,
+    Col::NetTx,
+    Col::NetRxTotal,
+    Col::NetTxTotal,
+    Col::Fds,
+    Col::Faults,
+    Col::Csw,
+    Col::Syscalls,
+    Col::Msgs,
+    Col::State,
+    Col::Nice,
+    Col::Prio,
+    Col::Kind,
+    Col::Started,
+    Col::Command,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,8 +252,15 @@ pub enum Preset {
     Gpu,
 }
 
-pub const PRESETS: &[Preset] =
-    &[Preset::General, Preset::Cpu, Preset::Memory, Preset::Energy, Preset::Disk, Preset::Network, Preset::Gpu];
+pub const PRESETS: &[Preset] = &[
+    Preset::General,
+    Preset::Cpu,
+    Preset::Memory,
+    Preset::Energy,
+    Preset::Disk,
+    Preset::Network,
+    Preset::Gpu,
+];
 
 impl Preset {
     pub fn name(self) -> &'static str {
@@ -223,31 +278,93 @@ impl Preset {
     pub fn columns(self) -> &'static [Col] {
         match self {
             Preset::General => &[
-                Col::Pid, Col::Name, Col::User, Col::Cpu, Col::Mem, Col::Threads, Col::Power, Col::Gpu,
-                Col::DiskRate, Col::NetRate, Col::State, Col::Command,
+                Col::Pid,
+                Col::Name,
+                Col::User,
+                Col::Cpu,
+                Col::Mem,
+                Col::Threads,
+                Col::Power,
+                Col::Gpu,
+                Col::DiskRate,
+                Col::NetRate,
+                Col::State,
+                Col::Command,
             ],
             Preset::Cpu => &[
-                Col::Pid, Col::Ppid, Col::Name, Col::Cpu, Col::CpuTime, Col::CpuWait, Col::PerfShare, Col::Ipc,
-                Col::Threads, Col::Csw, Col::Syscalls, Col::Msgs, Col::Nice, Col::Prio, Col::Kind, Col::Started,
+                Col::Pid,
+                Col::Ppid,
+                Col::Name,
+                Col::Cpu,
+                Col::CpuTime,
+                Col::CpuWait,
+                Col::PerfShare,
+                Col::Ipc,
+                Col::Threads,
+                Col::Csw,
+                Col::Syscalls,
+                Col::Msgs,
+                Col::Nice,
+                Col::Prio,
+                Col::Kind,
+                Col::Started,
                 Col::Command,
             ],
             Preset::Memory => &[
-                Col::Pid, Col::Name, Col::User, Col::Mem, Col::Resident, Col::Peak, Col::Virtual, Col::Faults,
-                Col::Fds, Col::Command,
-            ],
-            Preset::Energy => &[
-                Col::Pid, Col::Name, Col::Power, Col::Energy, Col::Wakeups, Col::Cpu, Col::PerfShare, Col::Gpu,
-                Col::Kind, Col::Command,
-            ],
-            Preset::Disk => &[
-                Col::Pid, Col::Name, Col::User, Col::DiskRead, Col::DiskWrite, Col::DiskReadTotal,
-                Col::DiskWriteTotal, Col::Fds, Col::Command,
-            ],
-            Preset::Network => &[
-                Col::Pid, Col::Name, Col::User, Col::NetRx, Col::NetTx, Col::NetRxTotal, Col::NetTxTotal,
+                Col::Pid,
+                Col::Name,
+                Col::User,
+                Col::Mem,
+                Col::Resident,
+                Col::Peak,
+                Col::Virtual,
+                Col::Faults,
+                Col::Fds,
                 Col::Command,
             ],
-            Preset::Gpu => &[Col::Pid, Col::Name, Col::User, Col::Gpu, Col::GpuTime, Col::Power, Col::Mem, Col::Command],
+            Preset::Energy => &[
+                Col::Pid,
+                Col::Name,
+                Col::Power,
+                Col::Energy,
+                Col::Wakeups,
+                Col::Cpu,
+                Col::PerfShare,
+                Col::Gpu,
+                Col::Kind,
+                Col::Command,
+            ],
+            Preset::Disk => &[
+                Col::Pid,
+                Col::Name,
+                Col::User,
+                Col::DiskRead,
+                Col::DiskWrite,
+                Col::DiskReadTotal,
+                Col::DiskWriteTotal,
+                Col::Fds,
+                Col::Command,
+            ],
+            Preset::Network => &[
+                Col::Pid,
+                Col::Name,
+                Col::User,
+                Col::NetRx,
+                Col::NetTx,
+                Col::NetRxTotal,
+                Col::NetTxTotal,
+                Col::Command,
+            ],
+            Preset::Gpu => &[
+                Col::Pid,
+                Col::Name,
+                Col::User,
+                Col::Gpu,
+                Col::GpuTime,
+                Col::Power,
+                Col::Mem,
+                Col::Command,
+            ],
         }
     }
 
@@ -263,7 +380,10 @@ impl Preset {
     }
 
     pub fn by_name(s: &str) -> Option<Preset> {
-        PRESETS.iter().copied().find(|p| p.name().eq_ignore_ascii_case(s))
+        PRESETS
+            .iter()
+            .copied()
+            .find(|p| p.name().eq_ignore_ascii_case(s))
     }
 }
 
@@ -488,7 +608,10 @@ fn cmp_rows(procs: &[Process], a: &Row, b: &Row, sort: Col, desc: bool) -> Order
     let ord = match sort {
         Col::Pid => pa.pid.cmp(&pb.pid),
         Col::Ppid => pa.ppid.cmp(&pb.ppid),
-        Col::Name => pa.name.to_ascii_lowercase().cmp(&pb.name.to_ascii_lowercase()),
+        Col::Name => pa
+            .name
+            .to_ascii_lowercase()
+            .cmp(&pb.name.to_ascii_lowercase()),
         Col::User => pa.user.cmp(&pb.user),
         Col::Command => pa.command.cmp(&pb.command),
         Col::State => pa.state.short().cmp(pb.state.short()),
@@ -496,7 +619,10 @@ fn cmp_rows(procs: &[Process], a: &Row, b: &Row, sort: Col, desc: bool) -> Order
         Col::Prio => pa.priority.cmp(&pb.priority),
         Col::Kind => pa.translated.cmp(&pb.translated),
         Col::Started => pa.start_time.cmp(&pb.start_time),
-        Col::PerfShare => cmp_opt(pa.perf_core_share.map(|v| v as f64), pb.perf_core_share.map(|v| v as f64)),
+        Col::PerfShare => cmp_opt(
+            pa.perf_core_share.map(|v| v as f64),
+            pb.perf_core_share.map(|v| v as f64),
+        ),
         Col::Ipc => cmp_opt(pa.ipc.map(|v| v as f64), pb.ipc.map(|v| v as f64)),
         c => cmp_opt(a.agg.numeric(c), b.agg.numeric(c)),
     };
@@ -517,7 +643,11 @@ fn cmp_opt(a: Option<f64>, b: Option<f64>) -> Ordering {
 
 pub fn build_rows(snap: &Snapshot, params: &BuildParams) -> Vec<Row> {
     let procs = &snap.processes;
-    let terms: Vec<String> = params.filter.split_whitespace().map(|t| t.to_ascii_lowercase()).collect();
+    let terms: Vec<String> = params
+        .filter
+        .split_whitespace()
+        .map(|t| t.to_ascii_lowercase())
+        .collect();
     let visible = |p: &Process| {
         params.only_user.is_none_or(|u| p.uid == u) && !(params.hide_kernel_idle && p.pid == 0)
     };
@@ -547,20 +677,26 @@ pub fn build_rows(snap: &Snapshot, params: &BuildParams) -> Vec<Row> {
         ViewMode::Tree => build_tree(snap, params, &terms, &visible),
         ViewMode::Apps => {
             // Group by the "responsible" process (the app that launched the helper).
-            let index: HashMap<i32, usize> = procs.iter().enumerate().map(|(i, p)| (p.pid, i)).collect();
+            let index: HashMap<i32, usize> =
+                procs.iter().enumerate().map(|(i, p)| (p.pid, i)).collect();
             let mut groups: HashMap<i32, Vec<usize>> = HashMap::new();
             for (i, p) in procs.iter().enumerate() {
                 if !visible(p) {
                     continue;
                 }
-                let key = if index.contains_key(&p.responsible_pid) { p.responsible_pid } else { p.pid };
+                let key = if index.contains_key(&p.responsible_pid) {
+                    p.responsible_pid
+                } else {
+                    p.pid
+                };
                 groups.entry(key).or_default().push(i);
             }
             let mut rows = Vec::new();
             let mut heads: Vec<Row> = Vec::new();
             let mut members_of: HashMap<i32, Vec<Row>> = HashMap::new();
             for (key, members) in groups {
-                let any_match = terms.is_empty() || members.iter().any(|&i| matches(&procs[i], &terms));
+                let any_match =
+                    terms.is_empty() || members.iter().any(|&i| matches(&procs[i], &terms));
                 if !any_match {
                     continue;
                 }
@@ -601,7 +737,11 @@ pub fn build_rows(snap: &Snapshot, params: &BuildParams) -> Vec<Row> {
                     let n = kids.len();
                     for (j, mut k) in kids.into_iter().enumerate() {
                         k.depth = 1;
-                        k.prefix = if j + 1 == n { " └─".into() } else { " ├─".into() };
+                        k.prefix = if j + 1 == n {
+                            " └─".into()
+                        } else {
+                            " ├─".into()
+                        };
                         rows.push(k);
                     }
                 }
@@ -625,7 +765,11 @@ fn build_tree(
         if !visible(p) {
             continue;
         }
-        if p.pid != p.ppid && index.contains_key(&p.ppid) && visible(&procs[index[&p.ppid]]) && p.pid != 0 {
+        if p.pid != p.ppid
+            && index.contains_key(&p.ppid)
+            && visible(&procs[index[&p.ppid]])
+            && p.pid != 0
+        {
             children.entry(p.ppid).or_default().push(i);
         } else {
             roots.push(i);
@@ -685,7 +829,10 @@ fn build_tree(
         let has_children = children.get(&p.pid).is_some_and(|k| !k.is_empty());
         let collapsed = has_children && params.collapsed.contains(&p.pid) && terms.is_empty();
         let (agg, members) = if collapsed {
-            subtree.get(&p.pid).cloned().unwrap_or_else(|| (Agg::of(p), 1))
+            subtree
+                .get(&p.pid)
+                .cloned()
+                .unwrap_or_else(|| (Agg::of(p), 1))
         } else {
             (Agg::of(p), 1)
         };
@@ -730,7 +877,11 @@ fn build_tree(
         } else {
             format!("{guide}{}", if last { "└─" } else { "├─" })
         };
-        let child_guide = if depth == 0 { String::new() } else { format!("{guide}{}", if last { "  " } else { "│ " }) };
+        let child_guide = if depth == 0 {
+            String::new()
+        } else {
+            format!("{guide}{}", if last { "  " } else { "│ " })
+        };
         let pid = row.pid;
         let expand = !row.collapsed;
         out.push(row);
@@ -754,13 +905,18 @@ fn build_tree(
 }
 
 /// Render a cell value as text.
-pub fn cell_text(c: Col, row: &Row, p: &Process, now_unix: u64) -> String {
+/// `cpu_div` scales CPU% (1 = per-core like top/htop, ncpu = share of the whole machine).
+pub fn cell_text(c: Col, row: &Row, p: &Process, now_unix: u64, cpu_div: f64) -> String {
     let a = &row.agg;
     let dash = || "-".to_string();
     let num = |v: Option<f64>, f: &dyn Fn(f64) -> String| v.map_or_else(dash, f);
     match c {
-        Col::Mem if p.estimated && row.members == 1 => num(a.mem, &|v| format!("~{}", fmt::bytes(v as u64))),
-        Col::Cpu if p.estimated && row.members == 1 => num(a.cpu, &|v| format!("~{v:.1}")),
+        Col::Mem if p.estimated && row.members == 1 => {
+            num(a.mem, &|v| format!("~{}", fmt::bytes(v as u64)))
+        }
+        Col::Cpu if p.estimated && row.members == 1 => {
+            num(a.cpu, &|v| format!("~{:.1}", v / cpu_div))
+        }
         Col::Pid => p.pid.to_string(),
         Col::Ppid => p.ppid.to_string(),
         Col::Name => {
@@ -771,10 +927,12 @@ pub fn cell_text(c: Col, row: &Row, p: &Process, now_unix: u64) -> String {
             s
         }
         Col::User => p.user.to_string(),
-        Col::Cpu => num(a.cpu, &|v| format!("{v:.1}")),
+        Col::Cpu => num(a.cpu, &|v| format!("{:.1}", v / cpu_div)),
         Col::CpuTime => num(a.cpu_time, &|v| fmt::cpu_time(v as u64)),
         Col::CpuWait => num(a.cpu_wait, &|v| format!("{v:.1}")),
-        Col::PerfShare => p.perf_core_share.map_or_else(dash, |v| format!("{:.0}", v * 100.0)),
+        Col::PerfShare => p
+            .perf_core_share
+            .map_or_else(dash, |v| format!("{:.0}", v * 100.0)),
         Col::Ipc => p.ipc.map_or_else(dash, |v| format!("{v:.2}")),
         Col::Threads => num(a.threads, &|v| format!("{v:.0}")),
         Col::Mem | Col::Resident | Col::Virtual | Col::Peak => {
@@ -782,13 +940,21 @@ pub fn cell_text(c: Col, row: &Row, p: &Process, now_unix: u64) -> String {
         }
         Col::Power => num(a.power, &|v| fmt::watts(v)),
         Col::Energy => num(a.energy, &|v| {
-            if v >= 3600.0 { format!("{:.2}Wh", v / 3600.0) } else { format!("{v:.0}J") }
+            if v >= 3600.0 {
+                format!("{:.2}Wh", v / 3600.0)
+            } else {
+                format!("{v:.0}J")
+            }
         }),
-        Col::Wakeups | Col::Faults | Col::Csw | Col::Syscalls | Col::Msgs => num(a.numeric(c), &fmt::count),
+        Col::Wakeups | Col::Faults | Col::Csw | Col::Syscalls | Col::Msgs => {
+            num(a.numeric(c), &fmt::count)
+        }
         Col::Gpu => num(a.gpu, &|v| format!("{v:.1}")),
         Col::GpuTime => num(a.gpu_time, &|v| fmt::cpu_time(v as u64)),
         Col::DiskRate | Col::DiskRead | Col::DiskWrite | Col::NetRate | Col::NetRx | Col::NetTx => {
-            num(a.numeric(c), &|v| if v < 1.0 { "0".into() } else { fmt::rate(v) })
+            num(a.numeric(c), &|v| {
+                if v < 1.0 { "0".into() } else { fmt::rate(v) }
+            })
         }
         Col::DiskReadTotal | Col::DiskWriteTotal | Col::NetRxTotal | Col::NetTxTotal => {
             num(a.numeric(c), &|v| fmt::bytes(v as u64))
@@ -797,7 +963,13 @@ pub fn cell_text(c: Col, row: &Row, p: &Process, now_unix: u64) -> String {
         Col::State => p.state.short().to_string(),
         Col::Nice => p.nice.to_string(),
         Col::Prio => p.priority.to_string(),
-        Col::Kind => if p.translated { "Intel".into() } else { "Apple".into() },
+        Col::Kind => {
+            if p.translated {
+                "Intel".into()
+            } else {
+                "Apple".into()
+            }
+        }
         Col::Started => fmt::local_time(p.start_time, now_unix),
         Col::Command => p.command.to_string(),
     }
@@ -823,7 +995,10 @@ mod tests {
     }
 
     fn snap(ps: Vec<Process>) -> Snapshot {
-        Snapshot { processes: ps, ..Default::default() }
+        Snapshot {
+            processes: ps,
+            ..Default::default()
+        }
     }
 
     fn params<'a>(mode: ViewMode, filter: &'a str, c: &'a HashSet<i32>) -> BuildParams<'a> {
@@ -841,18 +1016,32 @@ mod tests {
 
     #[test]
     fn flat_sorts_by_cpu_desc() {
-        let s = snap(vec![proc(1, 0, "a", 1.0), proc(2, 1, "b", 5.0), proc(3, 1, "c", 3.0)]);
+        let s = snap(vec![
+            proc(1, 0, "a", 1.0),
+            proc(2, 1, "b", 5.0),
+            proc(3, 1, "c", 3.0),
+        ]);
         let e = HashSet::new();
         let rows = build_rows(&s, &params(ViewMode::Flat, "", &e));
-        assert_eq!(rows.iter().map(|r| r.pid).collect::<Vec<_>>(), vec![2, 3, 1]);
+        assert_eq!(
+            rows.iter().map(|r| r.pid).collect::<Vec<_>>(),
+            vec![2, 3, 1]
+        );
     }
 
     #[test]
     fn tree_nests_and_collapses() {
-        let s = snap(vec![proc(1, 0, "launchd", 0.0), proc(2, 1, "a", 5.0), proc(3, 2, "a-child", 3.0)]);
+        let s = snap(vec![
+            proc(1, 0, "launchd", 0.0),
+            proc(2, 1, "a", 5.0),
+            proc(3, 2, "a-child", 3.0),
+        ]);
         let e = HashSet::new();
         let rows = build_rows(&s, &params(ViewMode::Tree, "", &e));
-        assert_eq!(rows.iter().map(|r| (r.pid, r.depth)).collect::<Vec<_>>(), vec![(1, 0), (2, 1), (3, 2)]);
+        assert_eq!(
+            rows.iter().map(|r| (r.pid, r.depth)).collect::<Vec<_>>(),
+            vec![(1, 0), (2, 1), (3, 2)]
+        );
         let mut c = HashSet::new();
         c.insert(2);
         let mut p = params(ViewMode::Tree, "", &e);
@@ -865,10 +1054,18 @@ mod tests {
 
     #[test]
     fn tree_filter_keeps_ancestors() {
-        let s = snap(vec![proc(1, 0, "launchd", 0.0), proc(2, 1, "shell", 0.0), proc(3, 2, "needle", 1.0), proc(4, 1, "other", 9.0)]);
+        let s = snap(vec![
+            proc(1, 0, "launchd", 0.0),
+            proc(2, 1, "shell", 0.0),
+            proc(3, 2, "needle", 1.0),
+            proc(4, 1, "other", 9.0),
+        ]);
         let e = HashSet::new();
         let rows = build_rows(&s, &params(ViewMode::Tree, "needle", &e));
-        assert_eq!(rows.iter().map(|r| r.pid).collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert_eq!(
+            rows.iter().map(|r| r.pid).collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
         assert!(rows[0].context_only && !rows[2].context_only);
     }
 
@@ -887,7 +1084,12 @@ mod tests {
         h1.responsible_pid = 10;
         let mut h2 = proc(12, 1, "Helper", 3.0);
         h2.responsible_pid = 10;
-        let s = snap(vec![proc(1, 0, "launchd", 0.0), proc(10, 1, "App", 1.0), h1, h2]);
+        let s = snap(vec![
+            proc(1, 0, "launchd", 0.0),
+            proc(10, 1, "App", 1.0),
+            h1,
+            h2,
+        ]);
         let e = HashSet::new();
         let rows = build_rows(&s, &params(ViewMode::Apps, "", &e));
         assert_eq!(rows[0].pid, 10);
@@ -900,8 +1102,17 @@ mod tests {
     fn filter_terms() {
         let s = snap(vec![proc(1, 0, "launchd", 0.0), proc(2, 1, "Safari", 0.0)]);
         let e = HashSet::new();
-        assert_eq!(build_rows(&s, &params(ViewMode::Flat, "safari", &e)).len(), 1);
-        assert_eq!(build_rows(&s, &params(ViewMode::Flat, "!safari", &e)).len(), 1);
-        assert_eq!(build_rows(&s, &params(ViewMode::Flat, "pid:1", &e)).len(), 2);
+        assert_eq!(
+            build_rows(&s, &params(ViewMode::Flat, "safari", &e)).len(),
+            1
+        );
+        assert_eq!(
+            build_rows(&s, &params(ViewMode::Flat, "!safari", &e)).len(),
+            1
+        );
+        assert_eq!(
+            build_rows(&s, &params(ViewMode::Flat, "pid:1", &e)).len(),
+            2
+        );
     }
 }

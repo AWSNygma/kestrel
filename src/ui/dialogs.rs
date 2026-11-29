@@ -13,21 +13,43 @@ use crate::table::ALL_COLS;
 
 const HELP: &[(&str, &str)] = &[
     ("", "GLOBAL"),
-    ("1-5, Tab", "switch tab: Overview, Processes, Network, Disk, Power & Sensors"),
-    ("/", "filter processes (terms: text, user:name, pid:n, !exclude)"),
+    (
+        "1-5, Tab",
+        "switch tab: Overview, Processes, Network, Disk, Power & Sensors",
+    ),
+    (
+        "/",
+        "filter processes (terms: text, user:name, pid:n, !exclude)",
+    ),
     ("space", "pause / resume updates"),
     ("[ ] or - +", "slower / faster update interval"),
     ("?", "this help"),
     ("q, Ctrl-C", "quit"),
     ("", "PROCESS TABLE"),
     ("↑↓ j k", "move selection; PgUp/PgDn, g/G for top/bottom"),
-    ("Enter", "inspect process: threads, open files, connections, env"),
+    (
+        "Enter",
+        "inspect process: threads, open files, connections, env",
+    ),
     ("t", "toggle tree view (← → collapse/expand, = toggle)"),
     ("a", "toggle app view: helpers grouped under their app"),
-    ("v / V", "next / previous column view (General, CPU, Memory, Energy, Disk, Network, GPU)"),
-    ("< >", "previous / next sort column; r reverses; click a header to sort"),
-    ("c m e i w p n", "sort by CPU, memory, power, disk, network, pid, name"),
+    (
+        "v / V",
+        "next / previous column view (General, CPU, Memory, Energy, Disk, Network, GPU)",
+    ),
+    (
+        "< >",
+        "previous / next sort column; r reverses; click a header to sort",
+    ),
+    (
+        "c m e i w p n",
+        "sort by CPU, memory, power, disk, network, pid, name",
+    ),
     ("u", "only my processes"),
+    (
+        "I",
+        "CPU% per core (default) or as a share of the whole machine",
+    ),
     ("C", "choose columns"),
     ("H / L", "scroll columns left / right"),
     ("f", "filter to the selected pid and its children"),
@@ -45,10 +67,22 @@ const HELP: &[(&str, &str)] = &[
     ("R", "refresh now"),
     ("Esc", "close"),
     ("", "NOTES"),
-    ("Memory", "is the physical footprint, the same number Activity Monitor shows"),
-    ("Power", "comes from per-process kernel energy counters (nJ), not an estimate"),
-    ("CPU%", "100% = one full core; the system total is shown in the CPU panel"),
-    ("Restricted", "processes of other users need `sudo kestrel` for counters"),
+    (
+        "Memory",
+        "is the physical footprint, the same number Activity Monitor shows",
+    ),
+    (
+        "Power",
+        "comes from per-process kernel energy counters (nJ), not an estimate",
+    ),
+    (
+        "CPU%",
+        "100% = one full core; the system total is shown in the CPU panel",
+    ),
+    (
+        "Restricted",
+        "other users' processes: ~values come from ps (RSS, CPU time); `sudo kestrel` for everything",
+    ),
 ];
 
 pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
@@ -68,7 +102,10 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
                         Line::from(Span::styled(v.to_string(), t.title()))
                     } else {
                         Line::from(vec![
-                            Span::styled(format!("  {k:<16}"), Style::default().fg(t.accent).add_modifier(Modifier::BOLD)),
+                            Span::styled(
+                                format!("  {k:<16}"),
+                                Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
+                            ),
                             Span::raw(v.to_string()),
                         ])
                     }
@@ -91,26 +128,46 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
                     let key = if i == 9 { 0 } else { i + 1 };
                     let line = Line::from(vec![
                         Span::styled(format!(" {key} "), t.dim()),
-                        Span::styled(format!("{:<3} SIG{:<5}", s.num, s.name), Style::default().add_modifier(Modifier::BOLD)),
+                        Span::styled(
+                            format!("{:<3} SIG{:<5}", s.num, s.name),
+                            Style::default().add_modifier(Modifier::BOLD),
+                        ),
                         Span::styled(format!(" {}", s.help), t.dim()),
                     ]);
-                    if i == *cursor { line.style(t.selected()) } else { line }
+                    if i == *cursor {
+                        line.style(t.selected())
+                    } else {
+                        line
+                    }
                 })
                 .collect();
-            lines.push(Line::from(Span::styled(" ↑↓ choose · enter send · esc cancel", t.dim())));
+            lines.push(Line::from(Span::styled(
+                " ↑↓ choose · enter send · esc cancel",
+                t.dim(),
+            )));
             f.render_widget(Paragraph::new(lines), inner);
         }
         Dialog::Confirm { pid, name, signal } => {
             let r = centered(area, 56, 7);
             f.render_widget(Clear, r);
-            let danger = matches!(signal.num, libc::SIGKILL | libc::SIGTERM | libc::SIGQUIT | libc::SIGSTOP);
-            let block = panel(" Confirm ", &t).border_style(Style::default().fg(if danger { t.crit } else { t.warn }));
+            let danger = matches!(
+                signal.num,
+                libc::SIGKILL | libc::SIGTERM | libc::SIGQUIT | libc::SIGSTOP
+            );
+            let block = panel(" Confirm ", &t).border_style(Style::default().fg(if danger {
+                t.crit
+            } else {
+                t.warn
+            }));
             let inner = block.inner(r);
             f.render_widget(block, r);
             let lines = vec![
                 Line::from(vec![
                     Span::raw("Send "),
-                    Span::styled(format!("SIG{}", signal.name), Style::default().fg(t.crit).add_modifier(Modifier::BOLD)),
+                    Span::styled(
+                        format!("SIG{}", signal.name),
+                        Style::default().fg(t.crit).add_modifier(Modifier::BOLD),
+                    ),
                     Span::raw(" to "),
                     Span::styled(name.clone(), Style::default().add_modifier(Modifier::BOLD)),
                     Span::raw(format!(" (pid {pid})?")),
@@ -140,9 +197,21 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
                     Span::styled(bar, Style::default().fg(t.accent)),
                     Span::styled(" 20", t.dim()),
                 ]),
-                Line::from(vec![Span::raw("nice "), Span::styled(value.to_string(), Style::default().add_modifier(Modifier::BOLD))]),
-                Line::from(Span::styled("lower = higher priority (needs sudo below current)", t.dim())),
-                Line::from(Span::styled("← → adjust · enter apply · esc cancel", t.dim())),
+                Line::from(vec![
+                    Span::raw("nice "),
+                    Span::styled(
+                        value.to_string(),
+                        Style::default().add_modifier(Modifier::BOLD),
+                    ),
+                ]),
+                Line::from(Span::styled(
+                    "lower = higher priority (needs sudo below current)",
+                    t.dim(),
+                )),
+                Line::from(Span::styled(
+                    "← → adjust · enter apply · esc cancel",
+                    t.dim(),
+                )),
             ];
             f.render_widget(Paragraph::new(lines), inner);
         }
@@ -163,11 +232,21 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
                 .map(|(i, c)| {
                     let on = app.columns.contains(c);
                     let line = Line::from(vec![
-                        Span::styled(if on { " [x] " } else { " [ ] " }, Style::default().fg(if on { t.ok } else { t.dim })),
-                        Span::styled(format!("{:<10}", c.title()), Style::default().add_modifier(Modifier::BOLD)),
+                        Span::styled(
+                            if on { " [x] " } else { " [ ] " },
+                            Style::default().fg(if on { t.ok } else { t.dim }),
+                        ),
+                        Span::styled(
+                            format!("{:<10}", c.title()),
+                            Style::default().add_modifier(Modifier::BOLD),
+                        ),
                         Span::styled(c.help(), t.dim()),
                     ]);
-                    if i == *cursor { line.style(t.selected()) } else { line }
+                    if i == *cursor {
+                        line.style(t.selected())
+                    } else {
+                        line
+                    }
                 })
                 .collect();
             f.render_widget(Paragraph::new(lines), inner);

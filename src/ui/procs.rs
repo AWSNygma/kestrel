@@ -18,7 +18,8 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let Some(snap) = app.snap.clone() else { return };
     let t = app.theme;
 
-    let [bar, table_area] = Layout::vertical([Constraint::Length(1), Constraint::Min(3)]).areas(area);
+    let [bar, table_area] =
+        Layout::vertical([Constraint::Length(1), Constraint::Min(3)]).areas(area);
 
     // View bar: presets, mode, sort, filter.
     let mut spans = vec![Span::styled(" view ", t.dim())];
@@ -26,22 +27,45 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     for p in PRESETS {
         let label = format!(" {} ", p.name());
         let w = label.chars().count() as u16;
-        let style = if *p == app.preset { t.selected() } else { t.dim() };
-        app.hit.presets.push((Rect { x, y: bar.y, width: w, height: 1 }, *p));
+        let style = if *p == app.preset {
+            t.selected()
+        } else {
+            t.dim()
+        };
+        app.hit.presets.push((
+            Rect {
+                x,
+                y: bar.y,
+                width: w,
+                height: 1,
+            },
+            *p,
+        ));
         spans.push(Span::styled(label, style));
         x += w;
     }
     spans.push(Span::styled("  mode ", t.dim()));
     spans.push(Span::raw(app.mode.name()));
     spans.push(Span::styled("  sort ", t.dim()));
-    spans.push(Span::raw(format!("{} {}", app.sort.title(), if app.desc { "▼" } else { "▲" })));
+    spans.push(Span::raw(format!(
+        "{} {}",
+        app.sort.title(),
+        if app.desc { "▼" } else { "▲" }
+    )));
+    if app.cpu_whole_machine {
+        spans.push(Span::styled("  cpu ", t.dim()));
+        spans.push(Span::raw("% of machine"));
+    }
     if app.only_mine {
         spans.push(Span::styled("  user ", t.dim()));
         spans.push(Span::raw("me"));
     }
     if !app.filter.is_empty() {
         spans.push(Span::styled("  filter ", t.dim()));
-        spans.push(Span::styled(app.filter.clone(), Style::default().fg(t.warn).add_modifier(Modifier::BOLD)));
+        spans.push(Span::styled(
+            app.filter.clone(),
+            Style::default().fg(t.warn).add_modifier(Modifier::BOLD),
+        ));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), bar);
 
@@ -50,7 +74,10 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         app.rows.len(),
         snap.processes.len(),
         if snap.totals.restricted > 0 && !app.info.is_root {
-            format!(" · {} restricted, run with sudo for full detail", snap.totals.restricted)
+            format!(
+                " · {} restricted, run with sudo for full detail",
+                snap.totals.restricted
+            )
         } else {
             String::new()
         }
@@ -64,11 +91,17 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
 
     // Column layout: PID and Name stay put; others scroll horizontally.
     let cols = &app.columns;
-    let frozen = cols.iter().take_while(|c| matches!(c, Col::Pid | Col::Name)).count();
+    let frozen = cols
+        .iter()
+        .take_while(|c| matches!(c, Col::Pid | Col::Name))
+        .count();
     let hscroll = app.hscroll.min(cols.len().saturating_sub(frozen + 1));
     app.hscroll = hscroll;
-    let visible: Vec<Col> =
-        cols[..frozen].iter().chain(cols[frozen + hscroll.min(cols.len() - frozen)..].iter()).copied().collect();
+    let visible: Vec<Col> = cols[..frozen]
+        .iter()
+        .chain(cols[frozen + hscroll.min(cols.len() - frozen)..].iter())
+        .copied()
+        .collect();
 
     let total_w = inner.width as usize;
     let mut widths: Vec<usize> = visible.iter().map(|c| c.width() as usize).collect();
@@ -105,9 +138,17 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     let mut hdr = Vec::new();
     let mut x = inner.x;
     for (i, (c, w)) in visible.iter().zip(&widths).enumerate() {
-        let arrow = if *c == app.sort { if app.desc { "▼" } else { "▲" } } else { "" };
+        let arrow = if *c == app.sort {
+            if app.desc { "▼" } else { "▲" }
+        } else {
+            ""
+        };
         let label = format!("{}{arrow}", c.title());
-        let style = if *c == app.sort { t.header().fg(t.accent) } else { t.header() };
+        let style = if *c == app.sort {
+            t.header().fg(t.accent)
+        } else {
+            t.header()
+        };
         hdr.push(Span::styled(pad(&label, *w, c.right_aligned()), style));
         app.hit.columns.push((x, x + *w as u16 + 1, *c));
         x += *w as u16 + 1;
@@ -136,10 +177,13 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
 
     let now = snap.timestamp_ms / 1000;
     let ncpu = app.info.logical_cpus.max(1) as f64;
+    let cpu_div = if app.cpu_whole_machine { ncpu } else { 1.0 };
     let mut lines = Vec::with_capacity(body_h + 1);
     lines.push(Line::from(hdr));
     for (ri, row) in app.rows.iter().enumerate().skip(app.offset).take(body_h) {
-        let Some(p) = snap.processes.get(row.idx) else { continue };
+        let Some(p) = snap.processes.get(row.idx) else {
+            continue;
+        };
         let selected = ri == app.sel;
         let base = if row.context_only || p.restricted {
             t.dim()
@@ -152,14 +196,24 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
         };
         let mut spans = Vec::with_capacity(visible.len() * 2);
         for (i, (c, w)) in visible.iter().zip(&widths).enumerate() {
-            let mut text = cell_text(*c, row, p, now);
+            let mut text = cell_text(*c, row, p, now, cpu_div);
             if *c == Col::Name && row.has_children {
                 let marker = match app.mode {
-                    ViewMode::Tree | ViewMode::Apps => if row.collapsed { "▸ " } else { "▾ " },
+                    ViewMode::Tree | ViewMode::Apps => {
+                        if row.collapsed {
+                            "▸ "
+                        } else {
+                            "▾ "
+                        }
+                    }
                     ViewMode::Flat => "",
                 };
                 let split = row.prefix.len();
-                text = format!("{}{marker}{}", &text[..split.min(text.len())], &text[split.min(text.len())..]);
+                text = format!(
+                    "{}{marker}{}",
+                    &text[..split.min(text.len())],
+                    &text[split.min(text.len())..]
+                );
             }
             let style = if selected || row.context_only || p.restricted {
                 base
@@ -171,10 +225,20 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
                 let split = row.prefix.len().min(text.len());
                 let (g, rest) = text.split_at(split);
                 let gw = g.chars().count().min(*w);
-                spans.push(Span::styled(g.chars().take(gw).collect::<String>(), t.dim()));
-                spans.push(Span::styled(pad(rest, w - gw, false), style.add_modifier(Modifier::BOLD)));
+                spans.push(Span::styled(
+                    g.chars().take(gw).collect::<String>(),
+                    t.dim(),
+                ));
+                spans.push(Span::styled(
+                    pad(rest, w - gw, false),
+                    style.add_modifier(Modifier::BOLD),
+                ));
             } else {
-                let style = if *c == Col::Name { style.add_modifier(Modifier::BOLD) } else { style };
+                let style = if *c == Col::Name {
+                    style.add_modifier(Modifier::BOLD)
+                } else {
+                    style
+                };
                 spans.push(Span::styled(pad(&text, *w, c.right_aligned()), style));
             }
             if i + 1 < visible.len() {
@@ -193,7 +257,11 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     }
     if app.rows.is_empty() {
         lines.push(Line::from(Span::styled(
-            if app.filter.is_empty() { "  no processes" } else { "  no processes match the filter" },
+            if app.filter.is_empty() {
+                "  no processes"
+            } else {
+                "  no processes match the filter"
+            },
             t.dim(),
         )));
     }
@@ -210,7 +278,12 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
-fn cell_style(c: Col, row: &crate::table::Row, t: &super::theme::Theme, _ncpu: f64) -> Option<Style> {
+fn cell_style(
+    c: Col,
+    row: &crate::table::Row,
+    t: &super::theme::Theme,
+    _ncpu: f64,
+) -> Option<Style> {
     let a = &row.agg;
     Some(match c {
         Col::Cpu => {
@@ -234,11 +307,19 @@ fn cell_style(c: Col, row: &crate::table::Row, t: &super::theme::Theme, _ncpu: f
         }
         Col::Power => {
             let v = a.power?;
-            if v < 0.01 { t.dim() } else { Style::default().fg(t.level(v / 5.0)) }
+            if v < 0.01 {
+                t.dim()
+            } else {
+                Style::default().fg(t.level(v / 5.0))
+            }
         }
         Col::Gpu => {
             let v = a.gpu?;
-            if v < 0.5 { t.dim() } else { Style::default().fg(t.gpu) }
+            if v < 0.5 {
+                t.dim()
+            } else {
+                Style::default().fg(t.gpu)
+            }
         }
         Col::DiskRate | Col::DiskRead | Col::DiskWrite | Col::NetRate | Col::NetRx | Col::NetTx => {
             let v = a.numeric(c)?;

@@ -31,7 +31,11 @@ pub fn rate(bps: f64) -> String {
 pub fn count(v: f64) -> String {
     let v = v.max(0.0);
     if v < 1000.0 {
-        if v < 10.0 && v.fract() != 0.0 { format!("{v:.1}") } else { format!("{v:.0}") }
+        if v < 10.0 && v.fract() != 0.0 {
+            format!("{v:.1}")
+        } else {
+            format!("{v:.0}")
+        }
     } else if v < 10_000.0 {
         format!("{:.1}k", v / 1000.0)
     } else if v < 1_000_000.0 {
@@ -63,7 +67,11 @@ pub fn cpu_time(ns: u64) -> String {
     let s = (total_cs / 100) % 60;
     let m = (total_cs / 6000) % 60;
     let h = total_cs / 360_000;
-    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}.{cs:02}") }
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}.{cs:02}")
+    }
 }
 
 pub fn duration_secs(secs: u64) -> String {
@@ -95,13 +103,19 @@ pub fn local_time(unix: u64, now_unix: u64) -> String {
     if now_unix.saturating_sub(unix) < 86_400 {
         format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
     } else {
-        const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        const M: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
         format!("{} {:02}", M[tm.tm_mon.clamp(0, 11) as usize], tm.tm_mday)
     }
 }
 
 pub fn mhz(f: u32) -> String {
-    if f >= 1000 { format!("{:.2} GHz", f as f64 / 1000.0) } else { format!("{f} MHz") }
+    if f >= 1000 {
+        format!("{:.2} GHz", f as f64 / 1000.0)
+    } else {
+        format!("{f} MHz")
+    }
 }
 
 /// Truncate to a display width with an ellipsis.

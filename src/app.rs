@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use ratatui::layout::{Position, Rect};
 
 use crate::actions::{self, SIGNALS, Signal};
@@ -24,7 +26,13 @@ pub enum Tab {
     Hardware,
 }
 
-pub const TABS: &[Tab] = &[Tab::Overview, Tab::Processes, Tab::Network, Tab::Disk, Tab::Hardware];
+pub const TABS: &[Tab] = &[
+    Tab::Overview,
+    Tab::Processes,
+    Tab::Network,
+    Tab::Disk,
+    Tab::Hardware,
+];
 
 impl Tab {
     pub fn title(self) -> &'static str {
@@ -40,7 +48,8 @@ impl Tab {
         let s = s.to_ascii_lowercase();
         TABS.iter().copied().find(|t| {
             let t_l = t.title().to_ascii_lowercase();
-            t_l.starts_with(&s) || (s == "power" || s == "sensors" || s == "hw") && *t == Tab::Hardware
+            t_l.starts_with(&s)
+                || (s == "power" || s == "sensors" || s == "hw") && *t == Tab::Hardware
         })
     }
 }
@@ -54,8 +63,13 @@ pub enum DetailTab {
     Environment,
 }
 
-pub const DETAIL_TABS: &[DetailTab] =
-    &[DetailTab::Summary, DetailTab::Threads, DetailTab::Files, DetailTab::Connections, DetailTab::Environment];
+pub const DETAIL_TABS: &[DetailTab] = &[
+    DetailTab::Summary,
+    DetailTab::Threads,
+    DetailTab::Files,
+    DetailTab::Connections,
+    DetailTab::Environment,
+];
 
 impl DetailTab {
     pub fn title(self) -> &'static str {
@@ -80,11 +94,27 @@ pub struct DetailView {
 }
 
 pub enum Dialog {
-    Help { scroll: u16 },
-    SignalMenu { pid: i32, name: String, cursor: usize },
-    Confirm { pid: i32, name: String, signal: Signal },
-    Renice { pid: i32, name: String, value: i32 },
-    Columns { cursor: usize },
+    Help {
+        scroll: u16,
+    },
+    SignalMenu {
+        pid: i32,
+        name: String,
+        cursor: usize,
+    },
+    Confirm {
+        pid: i32,
+        name: String,
+        signal: Signal,
+    },
+    Renice {
+        pid: i32,
+        name: String,
+        value: i32,
+    },
+    Columns {
+        cursor: usize,
+    },
 }
 
 /// Screen regions recorded while drawing, for mouse hit-testing.
@@ -122,6 +152,8 @@ pub struct App {
     pub filter: String,
     pub filter_editing: bool,
     pub only_mine: bool,
+    /// Show CPU% as a share of the whole machine instead of per core.
+    pub cpu_whole_machine: bool,
     pub collapsed: HashSet<i32>,
     pub expanded: HashSet<i32>,
 
@@ -171,6 +203,7 @@ impl App {
             filter: opts.filter,
             filter_editing: false,
             only_mine: false,
+            cpu_whole_machine: false,
             collapsed: HashSet::new(),
             expanded: HashSet::new(),
             rows: Vec::new(),
@@ -201,16 +234,24 @@ impl App {
     }
 
     pub fn set_status(&mut self, text: impl Into<String>, error: bool) {
-        self.status = Some(Status { text: text.into(), error, at: Instant::now() });
+        self.status = Some(Status {
+            text: text.into(),
+            error,
+            at: Instant::now(),
+        });
     }
 
     pub fn status_text(&self) -> Option<&Status> {
-        self.status.as_ref().filter(|s| s.at.elapsed() < Duration::from_secs(if s.error { 8 } else { 4 }))
+        self.status
+            .as_ref()
+            .filter(|s| s.at.elapsed() < Duration::from_secs(if s.error { 8 } else { 4 }))
     }
 
     /// Rebuild rows from the current snapshot, keeping the selection on the same pid.
     pub fn rebuild(&mut self) {
-        let Some(snap) = self.snap.clone() else { return };
+        let Some(snap) = self.snap.clone() else {
+            return;
+        };
         let params = BuildParams {
             mode: self.mode,
             sort: self.sort,
@@ -273,7 +314,11 @@ impl App {
         }
         self.dirty = true;
         self.set_status(
-            format!("sorted by {} {}", c.title(), if self.desc { "▼" } else { "▲" }),
+            format!(
+                "sorted by {} {}",
+                c.title(),
+                if self.desc { "▼" } else { "▲" }
+            ),
             false,
         );
     }
@@ -295,7 +340,12 @@ impl App {
     }
 
     fn cycle_sort(&mut self, fwd: bool) {
-        let sortable: Vec<Col> = self.columns.iter().copied().filter(|c| *c != Col::Command).collect();
+        let sortable: Vec<Col> = self
+            .columns
+            .iter()
+            .copied()
+            .filter(|c| *c != Col::Command)
+            .collect();
         if sortable.is_empty() {
             return;
         }
@@ -327,7 +377,9 @@ impl App {
     // ------------------------------------------------------------------
 
     pub fn open_detail(&mut self) {
-        let Some(p) = self.selected_process() else { return };
+        let Some(p) = self.selected_process() else {
+            return;
+        };
         let (pid, start) = (p.pid, p.start_time);
         self.detail = Some(DetailView {
             pid,
@@ -350,7 +402,11 @@ impl App {
 
     pub fn detail_process(&self) -> Option<&crate::sys::Process> {
         let d = self.detail.as_ref()?;
-        self.snap.as_ref()?.processes.iter().find(|p| p.pid == d.pid && p.start_time == d.start)
+        self.snap
+            .as_ref()?
+            .processes
+            .iter()
+            .find(|p| p.pid == d.pid && p.start_time == d.start)
     }
 
     // ------------------------------------------------------------------
@@ -359,7 +415,10 @@ impl App {
 
     fn target(&self) -> Option<(i32, String)> {
         if let Some(d) = &self.detail {
-            let name = self.detail_process().map(|p| p.name.to_string()).unwrap_or_default();
+            let name = self
+                .detail_process()
+                .map(|p| p.name.to_string())
+                .unwrap_or_default();
             return Some((d.pid, name));
         }
         if self.tab != Tab::Processes {
@@ -369,12 +428,18 @@ impl App {
     }
 
     fn ask_signal(&mut self, sig: i32) {
-        let Some((pid, name)) = self.target() else { return };
+        let Some((pid, name)) = self.target() else {
+            return;
+        };
         if actions::is_protected(pid) {
             self.set_status("refusing to signal kernel_task or launchd", true);
             return;
         }
-        self.dialog = Some(Dialog::Confirm { pid, name, signal: actions::signal_by_num(sig) });
+        self.dialog = Some(Dialog::Confirm {
+            pid,
+            name,
+            signal: actions::signal_by_num(sig),
+        });
     }
 
     fn do_signal(&mut self, pid: i32, name: &str, sig: Signal) {
@@ -384,29 +449,48 @@ impl App {
                 self.collector.refresh_now.store(true, Ordering::Relaxed);
             }
             Err(e) => {
-                let hint = if e.raw_os_error() == Some(libc::EPERM) { " — try running kestrel with sudo" } else { "" };
-                self.set_status(format!("SIG{} {name} ({pid}) failed: {e}{hint}", sig.name), true);
+                let hint = if e.raw_os_error() == Some(libc::EPERM) {
+                    " — try running kestrel with sudo"
+                } else {
+                    ""
+                };
+                self.set_status(
+                    format!("SIG{} {name} ({pid}) failed: {e}{hint}", sig.name),
+                    true,
+                );
             }
         }
     }
 
     fn toggle_suspend(&mut self) {
-        let Some((pid, name)) = self.target() else { return };
+        let Some((pid, name)) = self.target() else {
+            return;
+        };
         let stopped = self
             .snap
             .as_ref()
             .and_then(|s| s.processes.iter().find(|p| p.pid == pid))
             .is_some_and(|p| p.state == crate::sys::ProcState::Stopped);
-        let sig = if stopped { libc::SIGCONT } else { libc::SIGSTOP };
+        let sig = if stopped {
+            libc::SIGCONT
+        } else {
+            libc::SIGSTOP
+        };
         if stopped {
             self.do_signal(pid, &name, actions::signal_by_num(sig));
         } else {
-            self.dialog = Some(Dialog::Confirm { pid, name, signal: actions::signal_by_num(sig) });
+            self.dialog = Some(Dialog::Confirm {
+                pid,
+                name,
+                signal: actions::signal_by_num(sig),
+            });
         }
     }
 
     fn copy_selected(&mut self, what: &str) {
-        let Some(p) = self.detail_process().or_else(|| self.selected_process()) else { return };
+        let Some(p) = self.detail_process().or_else(|| self.selected_process()) else {
+            return;
+        };
         let text = match what {
             "pid" => p.pid.to_string(),
             "path" => p.path.to_string(),
@@ -423,7 +507,9 @@ impl App {
     // ------------------------------------------------------------------
 
     pub fn on_key(&mut self, k: KeyEvent) {
-        if k.modifiers.contains(KeyModifiers::CONTROL) && matches!(k.code, KeyCode::Char('c') | KeyCode::Char('q')) {
+        if k.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(k.code, KeyCode::Char('c') | KeyCode::Char('q'))
+        {
             self.quit = true;
             return;
         }
@@ -435,10 +521,8 @@ impl App {
             self.on_filter_key(k);
             return;
         }
-        if self.detail.is_some() {
-            if self.on_detail_key(k) {
-                return;
-            }
+        if self.detail.is_some() && self.on_detail_key(k) {
+            return;
         }
         let page = self.table_height.max(1) as isize;
         match k.code {
@@ -466,11 +550,22 @@ impl App {
             KeyCode::Char(' ') => {
                 self.paused = !self.paused;
                 self.collector.paused.store(self.paused, Ordering::Relaxed);
-                self.set_status(if self.paused { "paused — press space to resume" } else { "resumed" }, false);
+                self.set_status(
+                    if self.paused {
+                        "paused — press space to resume"
+                    } else {
+                        "resumed"
+                    },
+                    false,
+                );
             }
             KeyCode::Char('[') | KeyCode::Char('-') => {
                 let iv = self.interval();
-                self.set_interval(if iv > 1000 { iv - 500 } else { iv.saturating_sub(250) });
+                self.set_interval(if iv > 1000 {
+                    iv - 500
+                } else {
+                    iv.saturating_sub(250)
+                });
             }
             KeyCode::Char(']') | KeyCode::Char('+') => {
                 let iv = self.interval();
@@ -480,7 +575,9 @@ impl App {
                 self.set_tab(Tab::Processes);
                 self.filter_editing = true;
             }
-            _ if self.tab == Tab::Processes || self.detail.is_some() => self.on_process_key(k, page),
+            _ if self.tab == Tab::Processes || self.detail.is_some() => {
+                self.on_process_key(k, page)
+            }
             KeyCode::Down | KeyCode::Up | KeyCode::Enter => {
                 // Jump into the process table from other tabs.
                 self.set_tab(Tab::Processes);
@@ -495,8 +592,12 @@ impl App {
             KeyCode::Up | KeyCode::Char('k') => self.move_sel(-1),
             KeyCode::PageDown => self.move_sel(page),
             KeyCode::PageUp => self.move_sel(-page),
-            KeyCode::Char('d') if k.modifiers.contains(KeyModifiers::CONTROL) => self.move_sel(page / 2),
-            KeyCode::Char('u') if k.modifiers.contains(KeyModifiers::CONTROL) => self.move_sel(-page / 2),
+            KeyCode::Char('d') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.move_sel(page / 2)
+            }
+            KeyCode::Char('u') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.move_sel(-page / 2)
+            }
             KeyCode::Home | KeyCode::Char('g') => self.move_sel(isize::MIN / 2),
             KeyCode::End | KeyCode::Char('G') => self.move_sel(isize::MAX / 2),
             KeyCode::Enter => self.open_detail(),
@@ -504,12 +605,20 @@ impl App {
             KeyCode::Left | KeyCode::Char('h') => self.expand(false),
             KeyCode::Char('=') => self.toggle_collapse(),
             KeyCode::Char('t') => {
-                self.mode = if self.mode == ViewMode::Tree { ViewMode::Flat } else { ViewMode::Tree };
+                self.mode = if self.mode == ViewMode::Tree {
+                    ViewMode::Flat
+                } else {
+                    ViewMode::Tree
+                };
                 self.dirty = true;
                 self.set_status(format!("view: {}", self.mode.name()), false);
             }
             KeyCode::Char('a') => {
-                self.mode = if self.mode == ViewMode::Apps { ViewMode::Flat } else { ViewMode::Apps };
+                self.mode = if self.mode == ViewMode::Apps {
+                    ViewMode::Flat
+                } else {
+                    ViewMode::Apps
+                };
                 self.dirty = true;
                 self.set_status(format!("view: {}", self.mode.name()), false);
             }
@@ -531,11 +640,33 @@ impl App {
             KeyCode::Char('u') => {
                 self.only_mine = !self.only_mine;
                 self.dirty = true;
-                self.set_status(if self.only_mine { "showing only your processes" } else { "showing all users" }, false);
+                self.set_status(
+                    if self.only_mine {
+                        "showing only your processes"
+                    } else {
+                        "showing all users"
+                    },
+                    false,
+                );
+            }
+            KeyCode::Char('I') => {
+                self.cpu_whole_machine = !self.cpu_whole_machine;
+                self.set_status(
+                    if self.cpu_whole_machine {
+                        "CPU% = share of the whole machine"
+                    } else {
+                        "CPU% = per core (100% = one core)"
+                    },
+                    false,
+                );
             }
             KeyCode::Char('x') => {
                 if let Some((pid, name)) = self.target() {
-                    self.dialog = Some(Dialog::SignalMenu { pid, name, cursor: 0 });
+                    self.dialog = Some(Dialog::SignalMenu {
+                        pid,
+                        name,
+                        cursor: 0,
+                    });
                 }
             }
             KeyCode::Char('K') => self.ask_signal(libc::SIGKILL),
@@ -578,7 +709,9 @@ impl App {
     }
 
     fn expand(&mut self, open: bool) {
-        let Some(row) = self.rows.get(self.sel).cloned() else { return };
+        let Some(row) = self.rows.get(self.sel).cloned() else {
+            return;
+        };
         match self.mode {
             ViewMode::Tree => {
                 if open {
@@ -587,7 +720,10 @@ impl App {
                     self.collapsed.insert(row.pid);
                 } else if row.depth > 0 {
                     // Jump to the parent row.
-                    if let Some(i) = self.rows[..self.sel].iter().rposition(|r| r.depth < row.depth) {
+                    if let Some(i) = self.rows[..self.sel]
+                        .iter()
+                        .rposition(|r| r.depth < row.depth)
+                    {
                         self.sel = i;
                         self.sel_pid = Some(self.rows[i].pid);
                     }
@@ -597,7 +733,12 @@ impl App {
                 let key = if row.depth == 0 {
                     row.pid
                 } else {
-                    self.rows[..self.sel].iter().rev().find(|r| r.depth == 0).map(|r| r.pid).unwrap_or(row.pid)
+                    self.rows[..self.sel]
+                        .iter()
+                        .rev()
+                        .find(|r| r.depth == 0)
+                        .map(|r| r.pid)
+                        .unwrap_or(row.pid)
                 };
                 if open {
                     self.expanded.insert(key);
@@ -616,7 +757,9 @@ impl App {
     }
 
     fn toggle_collapse(&mut self) {
-        let Some(row) = self.rows.get(self.sel).cloned() else { return };
+        let Some(row) = self.rows.get(self.sel).cloned() else {
+            return;
+        };
         match self.mode {
             ViewMode::Tree => {
                 if !self.collapsed.remove(&row.pid) {
@@ -641,16 +784,30 @@ impl App {
                 self.filter.clear();
             }
             KeyCode::Backspace => {
-                if k.modifiers.contains(KeyModifiers::ALT) || k.modifiers.contains(KeyModifiers::CONTROL) {
-                    let trimmed = self.filter.trim_end().rfind(' ').map(|i| i + 1).unwrap_or(0);
+                if k.modifiers.contains(KeyModifiers::ALT)
+                    || k.modifiers.contains(KeyModifiers::CONTROL)
+                {
+                    let trimmed = self
+                        .filter
+                        .trim_end()
+                        .rfind(' ')
+                        .map(|i| i + 1)
+                        .unwrap_or(0);
                     self.filter.truncate(trimmed);
                 } else {
                     self.filter.pop();
                 }
             }
-            KeyCode::Char('u') if k.modifiers.contains(KeyModifiers::CONTROL) => self.filter.clear(),
+            KeyCode::Char('u') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.filter.clear()
+            }
             KeyCode::Char('w') if k.modifiers.contains(KeyModifiers::CONTROL) => {
-                let trimmed = self.filter.trim_end().rfind(' ').map(|i| i + 1).unwrap_or(0);
+                let trimmed = self
+                    .filter
+                    .trim_end()
+                    .rfind(' ')
+                    .map(|i| i + 1)
+                    .unwrap_or(0);
                 self.filter.truncate(trimmed);
             }
             KeyCode::Down => {
@@ -668,7 +825,9 @@ impl App {
 
     /// Returns true if the key was consumed by the detail view.
     fn on_detail_key(&mut self, k: KeyEvent) -> bool {
-        let Some(d) = &mut self.detail else { return false };
+        let Some(d) = &mut self.detail else {
+            return false;
+        };
         match k.code {
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Backspace => {
                 self.detail = None;
@@ -727,49 +886,96 @@ impl App {
     }
 
     fn on_dialog_key(&mut self, k: KeyEvent) {
-        let Some(dialog) = self.dialog.take() else { return };
+        let Some(dialog) = self.dialog.take() else {
+            return;
+        };
         match dialog {
             Dialog::Help { scroll } => match k.code {
-                KeyCode::Down | KeyCode::Char('j') => self.dialog = Some(Dialog::Help { scroll: scroll + 1 }),
-                KeyCode::Up | KeyCode::Char('k') => self.dialog = Some(Dialog::Help { scroll: scroll.saturating_sub(1) }),
-                KeyCode::PageDown => self.dialog = Some(Dialog::Help { scroll: scroll + 15 }),
-                KeyCode::PageUp => self.dialog = Some(Dialog::Help { scroll: scroll.saturating_sub(15) }),
+                KeyCode::Down | KeyCode::Char('j') => {
+                    self.dialog = Some(Dialog::Help { scroll: scroll + 1 })
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.dialog = Some(Dialog::Help {
+                        scroll: scroll.saturating_sub(1),
+                    })
+                }
+                KeyCode::PageDown => {
+                    self.dialog = Some(Dialog::Help {
+                        scroll: scroll + 15,
+                    })
+                }
+                KeyCode::PageUp => {
+                    self.dialog = Some(Dialog::Help {
+                        scroll: scroll.saturating_sub(15),
+                    })
+                }
                 _ => {}
             },
             Dialog::SignalMenu { pid, name, cursor } => match k.code {
                 KeyCode::Down | KeyCode::Char('j') => {
-                    self.dialog = Some(Dialog::SignalMenu { pid, name, cursor: (cursor + 1) % SIGNALS.len() })
+                    self.dialog = Some(Dialog::SignalMenu {
+                        pid,
+                        name,
+                        cursor: (cursor + 1) % SIGNALS.len(),
+                    })
                 }
                 KeyCode::Up | KeyCode::Char('k') => {
-                    self.dialog =
-                        Some(Dialog::SignalMenu { pid, name, cursor: (cursor + SIGNALS.len() - 1) % SIGNALS.len() })
+                    self.dialog = Some(Dialog::SignalMenu {
+                        pid,
+                        name,
+                        cursor: (cursor + SIGNALS.len() - 1) % SIGNALS.len(),
+                    })
                 }
                 KeyCode::Enter => {
-                    self.dialog = Some(Dialog::Confirm { pid, name, signal: SIGNALS[cursor] });
+                    self.dialog = Some(Dialog::Confirm {
+                        pid,
+                        name,
+                        signal: SIGNALS[cursor],
+                    });
                 }
                 KeyCode::Char(c @ '0'..='9') => {
-                    let i = if c == '0' { 9 } else { (c as u8 - b'1') as usize };
+                    let i = if c == '0' {
+                        9
+                    } else {
+                        (c as u8 - b'1') as usize
+                    };
                     if let Some(sig) = SIGNALS.get(i) {
-                        self.dialog = Some(Dialog::Confirm { pid, name, signal: *sig });
+                        self.dialog = Some(Dialog::Confirm {
+                            pid,
+                            name,
+                            signal: *sig,
+                        });
                     }
                 }
                 _ => {}
             },
             Dialog::Confirm { pid, name, signal } => match k.code {
-                KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => self.do_signal(pid, &name, signal),
+                KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+                    self.do_signal(pid, &name, signal)
+                }
                 _ => self.set_status("cancelled", false),
             },
             Dialog::Renice { pid, name, value } => match k.code {
                 KeyCode::Up | KeyCode::Char('+') | KeyCode::Char('k') | KeyCode::Right => {
-                    self.dialog = Some(Dialog::Renice { pid, name, value: (value + 1).min(20) })
+                    self.dialog = Some(Dialog::Renice {
+                        pid,
+                        name,
+                        value: (value + 1).min(20),
+                    })
                 }
                 KeyCode::Down | KeyCode::Char('-') | KeyCode::Char('j') | KeyCode::Left => {
-                    self.dialog = Some(Dialog::Renice { pid, name, value: (value - 1).max(-20) })
+                    self.dialog = Some(Dialog::Renice {
+                        pid,
+                        name,
+                        value: (value - 1).max(-20),
+                    })
                 }
                 KeyCode::Enter => match actions::set_nice(pid, value) {
                     Ok(()) => self.set_status(format!("set nice {value} on {name} ({pid})"), false),
                     Err(e) => {
-                        let hint = if e.raw_os_error() == Some(libc::EACCES) || e.raw_os_error() == Some(libc::EPERM) {
+                        let hint = if e.raw_os_error() == Some(libc::EACCES)
+                            || e.raw_os_error() == Some(libc::EPERM)
+                        {
                             " — lowering nice or touching other users' processes needs sudo"
                         } else {
                             ""
@@ -783,9 +989,15 @@ impl App {
             Dialog::Columns { cursor } => {
                 let n = table::ALL_COLS.len();
                 match k.code {
-                    KeyCode::Down | KeyCode::Char('j') => self.dialog = Some(Dialog::Columns { cursor: (cursor + 1) % n }),
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        self.dialog = Some(Dialog::Columns {
+                            cursor: (cursor + 1) % n,
+                        })
+                    }
                     KeyCode::Up | KeyCode::Char('k') => {
-                        self.dialog = Some(Dialog::Columns { cursor: (cursor + n - 1) % n })
+                        self.dialog = Some(Dialog::Columns {
+                            cursor: (cursor + n - 1) % n,
+                        })
                     }
                     KeyCode::Char(' ') | KeyCode::Enter => {
                         let c = table::ALL_COLS[cursor];
@@ -795,8 +1007,16 @@ impl App {
                             }
                         } else {
                             // Keep Command last since it stretches.
-                            let at = self.columns.iter().position(|&x| x == Col::Command).unwrap_or(self.columns.len());
-                            let at = if c == Col::Command { self.columns.len() } else { at };
+                            let at = self
+                                .columns
+                                .iter()
+                                .position(|&x| x == Col::Command)
+                                .unwrap_or(self.columns.len());
+                            let at = if c == Col::Command {
+                                self.columns.len()
+                            } else {
+                                at
+                            };
                             self.columns.insert(at, c);
                         }
                         self.dirty = true;
@@ -860,7 +1080,12 @@ impl App {
                     return;
                 }
                 if m.row == self.hit.table_header_y {
-                    if let Some(&(_, _, c)) = self.hit.columns.iter().find(|(x0, x1, _)| m.column >= *x0 && m.column < *x1) {
+                    if let Some(&(_, _, c)) = self
+                        .hit
+                        .columns
+                        .iter()
+                        .find(|(x0, x1, _)| m.column >= *x0 && m.column < *x1)
+                    {
                         self.set_sort(c);
                     }
                     return;
@@ -868,9 +1093,9 @@ impl App {
                 if m.row >= self.hit.table_first_row_y {
                     let i = self.offset + (m.row - self.hit.table_first_row_y) as usize;
                     if i < self.rows.len() {
-                        let double = self
-                            .last_click
-                            .is_some_and(|(t, x, y)| t.elapsed() < Duration::from_millis(400) && x == m.column && y == m.row);
+                        let double = self.last_click.is_some_and(|(t, x, y)| {
+                            t.elapsed() < Duration::from_millis(400) && x == m.column && y == m.row
+                        });
                         self.sel = i;
                         self.sel_pid = Some(self.rows[i].pid);
                         self.clamp_selection();

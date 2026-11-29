@@ -83,7 +83,11 @@ impl Widget for BrailleGraph<'_> {
                 if bits == 0 {
                     continue;
                 }
-                let y = if self.inverted { area.y + r as u16 } else { area.y + (h - 1 - r) as u16 };
+                let y = if self.inverted {
+                    area.y + r as u16
+                } else {
+                    area.y + (h - 1 - r) as u16
+                };
                 let x = area.x + cx as u16;
                 let color = match self.gradient {
                     Some(t) => t.level((r as f64 + 0.5) / h as f64),
@@ -99,20 +103,51 @@ impl Widget for BrailleGraph<'_> {
 }
 
 pub fn graph(f: &mut Frame, area: Rect, s: &Series, max: f64, color: Color) {
-    f.render_widget(BrailleGraph { series: s, max, color, gradient: None, inverted: false }, area);
+    f.render_widget(
+        BrailleGraph {
+            series: s,
+            max,
+            color,
+            gradient: None,
+            inverted: false,
+        },
+        area,
+    );
 }
 
 pub fn graph_gradient(f: &mut Frame, area: Rect, s: &Series, max: f64, theme: &Theme) {
-    f.render_widget(BrailleGraph { series: s, max, color: theme.ok, gradient: Some(theme), inverted: false }, area);
+    f.render_widget(
+        BrailleGraph {
+            series: s,
+            max,
+            color: theme.ok,
+            gradient: Some(theme),
+            inverted: false,
+        },
+        area,
+    );
 }
 
 pub fn graph_inverted(f: &mut Frame, area: Rect, s: &Series, max: f64, color: Color) {
-    f.render_widget(BrailleGraph { series: s, max, color, gradient: None, inverted: true }, area);
+    f.render_widget(
+        BrailleGraph {
+            series: s,
+            max,
+            color,
+            gradient: None,
+            inverted: true,
+        },
+        area,
+    );
 }
 
 /// Horizontal bar meter with eighth-block resolution.
 pub fn meter(frac: f64, width: usize, color: Color, theme: &Theme) -> Vec<Span<'static>> {
-    let frac = if frac.is_finite() { frac.clamp(0.0, 1.0) } else { 0.0 };
+    let frac = if frac.is_finite() {
+        frac.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let eighths = (frac * width as f64 * 8.0).round() as usize;
     let full = eighths / 8;
     let rem = eighths % 8;
@@ -139,33 +174,54 @@ pub fn stacked(segments: &[(f64, Color)], width: usize, theme: &Theme) -> Vec<Sp
         acc += frac.max(0.0);
         let end = ((acc * width as f64).round() as usize).min(width);
         if end > used {
-            spans.push(Span::styled("█".repeat(end - used), Style::default().fg(color)));
+            spans.push(Span::styled(
+                "█".repeat(end - used),
+                Style::default().fg(color),
+            ));
             used = end;
         }
     }
     if used < width {
-        spans.push(Span::styled((if theme.mono { " " } else { "·" }).repeat(width - used), theme.dim()));
+        spans.push(Span::styled(
+            (if theme.mono { " " } else { "·" }).repeat(width - used),
+            theme.dim(),
+        ));
     }
     spans
 }
 
 pub fn kv<'a>(k: &'a str, v: String, theme: &Theme) -> Line<'a> {
-    Line::from(vec![Span::styled(format!("{k:<14}"), theme.dim()), Span::raw(v)])
+    Line::from(vec![
+        Span::styled(format!("{k:<14}"), theme.dim()),
+        Span::raw(v),
+    ])
 }
 
 pub fn kv_styled<'a>(k: &'a str, v: String, style: Style, theme: &Theme) -> Line<'a> {
-    Line::from(vec![Span::styled(format!("{k:<14}"), theme.dim()), Span::styled(v, style)])
+    Line::from(vec![
+        Span::styled(format!("{k:<14}"), theme.dim()),
+        Span::styled(v, style),
+    ])
 }
 
 pub fn centered(area: Rect, w: u16, h: u16) -> Rect {
     let w = w.min(area.width);
     let h = h.min(area.height);
-    Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h }
+    Rect {
+        x: area.x + (area.width - w) / 2,
+        y: area.y + (area.height - h) / 2,
+        width: w,
+        height: h,
+    }
 }
 
 pub fn pad(s: &str, w: usize, right: bool) -> String {
     let s = crate::fmt::trunc(s, w);
-    if right { format!("{s:>w$}") } else { format!("{s:<w$}") }
+    if right {
+        format!("{s:>w$}")
+    } else {
+        format!("{s:<w$}")
+    }
 }
 
 /// A minimal static table: header + rows of (text, style) cells with fixed widths.
@@ -181,12 +237,22 @@ pub fn simple_table(
     if area.height == 0 {
         return;
     }
-    let fixed: u16 = headers.iter().take(headers.len().saturating_sub(1)).map(|h| h.1 + 1).sum();
+    let fixed: u16 = headers
+        .iter()
+        .take(headers.len().saturating_sub(1))
+        .map(|h| h.1 + 1)
+        .sum();
     let last_w = area.width.saturating_sub(fixed).max(4);
     let widths: Vec<usize> = headers
         .iter()
         .enumerate()
-        .map(|(i, h)| if i + 1 == headers.len() { last_w as usize } else { h.1 as usize })
+        .map(|(i, h)| {
+            if i + 1 == headers.len() {
+                last_w as usize
+            } else {
+                h.1 as usize
+            }
+        })
         .collect();
     let mut lines = Vec::with_capacity(area.height as usize);
     let mut hdr = Vec::new();
@@ -219,10 +285,18 @@ pub fn empty_note(f: &mut Frame, area: Rect, text: &str, theme: &Theme) {
         return;
     }
     let y = area.y + area.height / 2;
-    let r = Rect { x: area.x, y, width: area.width, height: 1 };
+    let r = Rect {
+        x: area.x,
+        y,
+        width: area.width,
+        height: 1,
+    };
     f.render_widget(
-        Paragraph::new(Span::styled(text.to_string(), theme.dim().add_modifier(Modifier::ITALIC)))
-            .alignment(Alignment::Center),
+        Paragraph::new(Span::styled(
+            text.to_string(),
+            theme.dim().add_modifier(Modifier::ITALIC),
+        ))
+        .alignment(Alignment::Center),
         r,
     );
 }

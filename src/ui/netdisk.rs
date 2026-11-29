@@ -12,9 +12,21 @@ use crate::fmt;
 use crate::history::Series;
 use crate::sys::Process;
 
-fn rate_graph(f: &mut Frame, app: &App, area: Rect, title: &'static str, s: &Series, color: ratatui::style::Color) {
+fn rate_graph(
+    f: &mut Frame,
+    app: &App,
+    area: Rect,
+    title: &'static str,
+    s: &Series,
+    color: ratatui::style::Color,
+) {
     let t = &app.theme;
-    let extra = format!("now {} · peak {} · avg {}", fmt::rate(s.last()), fmt::rate(s.max()), fmt::rate(s.avg()));
+    let extra = format!(
+        "now {} · peak {} · avg {}",
+        fmt::rate(s.last()),
+        fmt::rate(s.max()),
+        fmt::rate(s.avg())
+    );
     let block = panel(title_with(title, extra, t), t);
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -22,14 +34,24 @@ fn rate_graph(f: &mut Frame, app: &App, area: Rect, title: &'static str, s: &Ser
     // y-axis label
     if inner.width > 12 {
         let lbl = fmt::rate(max);
-        f.render_widget(Paragraph::new(Span::styled(lbl, t.dim())), Rect { height: 1, ..inner });
+        f.render_widget(
+            Paragraph::new(Span::styled(lbl, t.dim())),
+            Rect { height: 1, ..inner },
+        );
     }
     graph(f, inner, s, max * 1.05, color);
 }
 
-fn top_procs<'a>(procs: &'a [Process], key: impl Fn(&Process) -> Option<f64>, n: usize) -> Vec<&'a Process> {
-    let mut v: Vec<&Process> = procs.iter().filter(|p| key(p).is_some_and(|x| x > 0.0)).collect();
-    v.sort_by(|a, b| key(b).partial_cmp(&key(a)).unwrap_or(std::cmp::Ordering::Equal));
+fn top_procs(procs: &[Process], key: impl Fn(&Process) -> Option<f64>, n: usize) -> Vec<&Process> {
+    let mut v: Vec<&Process> = procs
+        .iter()
+        .filter(|p| key(p).is_some_and(|x| x > 0.0))
+        .collect();
+    v.sort_by(|a, b| {
+        key(b)
+            .partial_cmp(&key(a))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     v.truncate(n);
     v
 }
@@ -37,13 +59,20 @@ fn top_procs<'a>(procs: &'a [Process], key: impl Fn(&Process) -> Option<f64>, n:
 pub fn draw_network(f: &mut Frame, app: &mut App, area: Rect) {
     let Some(s) = app.snap.clone() else { return };
     let t = app.theme;
-    let [graphs, ifaces, procs] =
-        Layout::vertical([Constraint::Percentage(35), Constraint::Percentage(30), Constraint::Min(5)]).areas(area);
+    let [graphs, ifaces, procs] = Layout::vertical([
+        Constraint::Percentage(35),
+        Constraint::Percentage(30),
+        Constraint::Min(5),
+    ])
+    .areas(area);
     let [g1, g2] = Layout::horizontal([Constraint::Ratio(1, 2); 2]).areas(graphs);
     rate_graph(f, app, g1, "Download", &app.hist.net_rx, t.net_rx);
     rate_graph(f, app, g2, "Upload", &app.hist.net_tx, t.net_tx);
 
-    let block = panel(title_with("Interfaces", format!("{}", s.net.interfaces.len()), &t), &t);
+    let block = panel(
+        title_with("Interfaces", format!("{}", s.net.interfaces.len()), &t),
+        &t,
+    );
     let inner = block.inner(ifaces);
     f.render_widget(block, ifaces);
     let rows: Vec<Vec<(String, Style)>> = s
@@ -52,16 +81,37 @@ pub fn draw_network(f: &mut Frame, app: &mut App, area: Rect) {
         .iter()
         .filter(|i| i.rx_total + i.tx_total > 0 || !i.addresses.is_empty())
         .map(|i| {
-            let st = if i.up { Style::default().fg(t.ok) } else { t.dim() };
+            let st = if i.up {
+                Style::default().fg(t.ok)
+            } else {
+                t.dim()
+            };
             vec![
-                (i.name.clone(), Style::default().add_modifier(Modifier::BOLD)),
+                (
+                    i.name.clone(),
+                    Style::default().add_modifier(Modifier::BOLD),
+                ),
                 ((if i.up { "up" } else { "down" }).into(), st),
                 (fmt::rate(i.rx_rate), Style::default().fg(t.net_rx)),
                 (fmt::rate(i.tx_rate), Style::default().fg(t.net_tx)),
                 (fmt::bytes(i.rx_total), Style::default()),
                 (fmt::bytes(i.tx_total), Style::default()),
-                (format!("{}/{}", fmt::count(i.rx_packets_rate), fmt::count(i.tx_packets_rate)), t.dim()),
-                (i.errors.to_string(), if i.errors > 0 { Style::default().fg(t.warn) } else { t.dim() }),
+                (
+                    format!(
+                        "{}/{}",
+                        fmt::count(i.rx_packets_rate),
+                        fmt::count(i.tx_packets_rate)
+                    ),
+                    t.dim(),
+                ),
+                (
+                    i.errors.to_string(),
+                    if i.errors > 0 {
+                        Style::default().fg(t.warn)
+                    } else {
+                        t.dim()
+                    },
+                ),
                 (i.addresses.join("  "), t.dim()),
             ]
         })
@@ -85,21 +135,49 @@ pub fn draw_network(f: &mut Frame, app: &mut App, area: Rect) {
         0,
     );
 
-    let note = if s.net.per_process { String::new() } else { " (per-process data unavailable)".into() };
+    let note = if s.net.per_process {
+        String::new()
+    } else {
+        " (per-process data unavailable)".into()
+    };
     let block = panel(title_with("Processes by network traffic", note, &t), &t);
     let inner = block.inner(procs);
     f.render_widget(block, procs);
-    let list = top_procs(&s.processes, |p| p.net_rate().or(p.net_rx_total.map(|v| v as f64 * 1e-12)), inner.height as usize);
+    // Busiest right now first; among idle sockets, the biggest lifetime talkers.
+    let list = top_procs(
+        &s.processes,
+        |p| {
+            let total = p.net_rx_total.unwrap_or(0) + p.net_tx_total.unwrap_or(0);
+            p.net_rx_total
+                .map(|_| p.net_rate().unwrap_or(0.0) * 1e6 + total as f64 * 1e-6)
+        },
+        inner.height as usize,
+    );
     let rows = list
         .iter()
         .map(|p| {
             vec![
                 (p.pid.to_string(), t.dim()),
-                (p.name.to_string(), Style::default().add_modifier(Modifier::BOLD)),
-                (p.net_rx_rate.map_or("-".into(), fmt::rate), Style::default().fg(t.net_rx)),
-                (p.net_tx_rate.map_or("-".into(), fmt::rate), Style::default().fg(t.net_tx)),
-                (p.net_rx_total.map_or("-".into(), fmt::bytes), Style::default()),
-                (p.net_tx_total.map_or("-".into(), fmt::bytes), Style::default()),
+                (
+                    p.name.to_string(),
+                    Style::default().add_modifier(Modifier::BOLD),
+                ),
+                (
+                    p.net_rx_rate.map_or("-".into(), fmt::rate),
+                    Style::default().fg(t.net_rx),
+                ),
+                (
+                    p.net_tx_rate.map_or("-".into(), fmt::rate),
+                    Style::default().fg(t.net_tx),
+                ),
+                (
+                    p.net_rx_total.map_or("-".into(), fmt::bytes),
+                    Style::default(),
+                ),
+                (
+                    p.net_tx_total.map_or("-".into(), fmt::bytes),
+                    Style::default(),
+                ),
                 (p.user.to_string(), t.dim()),
                 (p.command.to_string(), t.dim()),
             ]
@@ -149,14 +227,30 @@ pub fn draw_disk(f: &mut Frame, app: &mut App, area: Rect) {
         .iter()
         .map(|d| {
             vec![
-                (d.name.clone(), Style::default().add_modifier(Modifier::BOLD)),
+                (
+                    d.name.clone(),
+                    Style::default().add_modifier(Modifier::BOLD),
+                ),
                 (fmt::rate(d.read_rate), Style::default().fg(t.disk_r)),
                 (fmt::rate(d.write_rate), Style::default().fg(t.disk_w)),
-                (format!("{}/{}", fmt::count(d.read_iops), fmt::count(d.write_iops)), Style::default()),
-                (format!("{:.2}/{:.2}", d.read_latency_ms, d.write_latency_ms), t.dim()),
+                (
+                    format!("{}/{}", fmt::count(d.read_iops), fmt::count(d.write_iops)),
+                    Style::default(),
+                ),
+                (
+                    format!("{:.2}/{:.2}", d.read_latency_ms, d.write_latency_ms),
+                    t.dim(),
+                ),
                 (fmt::bytes(d.read_total), Style::default()),
                 (fmt::bytes(d.write_total), Style::default()),
-                (d.errors.to_string(), if d.errors > 0 { Style::default().fg(t.warn) } else { t.dim() }),
+                (
+                    d.errors.to_string(),
+                    if d.errors > 0 {
+                        Style::default().fg(t.warn)
+                    } else {
+                        t.dim()
+                    },
+                ),
                 (d.model.clone(), t.dim()),
             ]
         })
@@ -186,7 +280,16 @@ pub fn draw_disk(f: &mut Frame, app: &mut App, area: Rect) {
     let bar_w = 20usize;
     let mut lines = vec![Line::from(Span::styled(
         widgets::pad(
-            &format!("{:<28} {:<7} {:<w$} {:>9} {:>9} {:>9}", "Mount", "FS", "Usage", "Used", "Free", "Size", w = bar_w + 6),
+            &format!(
+                "{:<28} {:<7} {:<w$} {:>9} {:>9} {:>9}",
+                "Mount",
+                "FS",
+                "Usage",
+                "Used",
+                "Free",
+                "Size",
+                w = bar_w + 6
+            ),
             inner.width as usize,
             false,
         ),
@@ -196,7 +299,10 @@ pub fn draw_disk(f: &mut Frame, app: &mut App, area: Rect) {
         let used = v.total.saturating_sub(v.available);
         let frac = used as f64 / v.total.max(1) as f64;
         let mut sp = vec![
-            Span::styled(format!("{:<28} ", fmt::trunc(&v.mount, 28)), Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(
+                format!("{:<28} ", fmt::trunc(&v.mount, 28)),
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
             Span::styled(format!("{:<7} ", fmt::trunc(&v.fs_type, 7)), t.dim()),
         ];
         sp.extend(meter(frac, bar_w, t.level(frac), &t));
@@ -221,11 +327,26 @@ pub fn draw_disk(f: &mut Frame, app: &mut App, area: Rect) {
         .map(|p| {
             vec![
                 (p.pid.to_string(), t.dim()),
-                (p.name.to_string(), Style::default().add_modifier(Modifier::BOLD)),
-                (p.disk_read_rate.map_or("-".into(), fmt::rate), Style::default().fg(t.disk_r)),
-                (p.disk_write_rate.map_or("-".into(), fmt::rate), Style::default().fg(t.disk_w)),
-                (p.disk_read_total.map_or("-".into(), fmt::bytes), Style::default()),
-                (p.disk_write_total.map_or("-".into(), fmt::bytes), Style::default()),
+                (
+                    p.name.to_string(),
+                    Style::default().add_modifier(Modifier::BOLD),
+                ),
+                (
+                    p.disk_read_rate.map_or("-".into(), fmt::rate),
+                    Style::default().fg(t.disk_r),
+                ),
+                (
+                    p.disk_write_rate.map_or("-".into(), fmt::rate),
+                    Style::default().fg(t.disk_w),
+                ),
+                (
+                    p.disk_read_total.map_or("-".into(), fmt::bytes),
+                    Style::default(),
+                ),
+                (
+                    p.disk_write_total.map_or("-".into(), fmt::bytes),
+                    Style::default(),
+                ),
                 (p.open_files.map_or("-".into(), |v| v.to_string()), t.dim()),
                 (p.command.to_string(), t.dim()),
             ]

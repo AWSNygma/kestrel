@@ -20,7 +20,11 @@ pub fn system_info() -> SystemInfo {
             "Efficiency" => "E".to_string(),
             "Performance" => "P".to_string(),
             "Super" => "S".to_string(),
-            other => other.chars().next().map(|c| c.to_string()).unwrap_or_else(|| "?".into()),
+            other => other
+                .chars()
+                .next()
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "?".into()),
         };
         if n > 0 {
             tiers.push((label, n));
@@ -82,7 +86,10 @@ impl CpuCollector {
                 tier_of.push(label.clone());
             }
         }
-        Self { prev: Vec::new(), tier_of }
+        Self {
+            prev: Vec::new(),
+            tier_of,
+        }
     }
 
     pub fn sample(&mut self) -> CpuStats {
@@ -121,7 +128,12 @@ impl CpuCollector {
                 c.user = 0.0;
                 c.system = 0.0;
             }
-            return CpuStats { cores, load_avg: la, idle: 100.0, ..Default::default() };
+            return CpuStats {
+                cores,
+                load_avg: la,
+                idle: 100.0,
+                ..Default::default()
+            };
         }
         CpuStats {
             usage: ((tu + ts + tn) as f32 / total * 100.0).clamp(0.0, 100.0),
@@ -202,13 +214,21 @@ pub struct MemCollector {
 
 impl MemCollector {
     pub fn new(info: &SystemInfo) -> Self {
-        Self { page: info.page_size, total: info.physical_memory, prev: None }
+        Self {
+            page: info.page_size,
+            total: info.physical_memory,
+            prev: None,
+        }
     }
 
     pub fn sample(&mut self) -> MemStats {
-        let mut m = MemStats { total: self.total, ..Default::default() };
+        let mut m = MemStats {
+            total: self.total,
+            ..Default::default()
+        };
         let mut vm = std::mem::MaybeUninit::<libc::vm_statistics64>::zeroed();
-        let mut count = (std::mem::size_of::<libc::vm_statistics64>() / std::mem::size_of::<libc::integer_t>())
+        let mut count = (std::mem::size_of::<libc::vm_statistics64>()
+            / std::mem::size_of::<libc::integer_t>())
             as libc::mach_msg_type_number_t;
         // SAFETY: buffer of `count` integers.
         let kr = unsafe {
@@ -260,12 +280,15 @@ impl MemCollector {
             m.swap_total = sw.xsu_total;
             m.swap_used = sw.xsu_used;
         }
-        m.pressure_level = match util::sysctl_int("kern.memorystatus_vm_pressure_level").unwrap_or(1) {
-            2 => 1,
-            4 => 2,
-            _ => 0,
-        };
-        m.available_pct = util::sysctl_int("kern.memorystatus_level").unwrap_or(100).clamp(0, 100) as u8;
+        m.pressure_level =
+            match util::sysctl_int("kern.memorystatus_vm_pressure_level").unwrap_or(1) {
+                2 => 1,
+                4 => 2,
+                _ => 0,
+            };
+        m.available_pct = util::sysctl_int("kern.memorystatus_level")
+            .unwrap_or(100)
+            .clamp(0, 100) as u8;
         m
     }
 }

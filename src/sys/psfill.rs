@@ -31,47 +31,53 @@ impl PsHelper {
         let latest = Arc::new(Mutex::new(HashMap::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let (l, s) = (latest.clone(), stop.clone());
-        let _ = std::thread::Builder::new().name("ps".into()).spawn(move || {
-            let mut prev: HashMap<i32, u64> = HashMap::new();
-            let mut prev_t: Option<Instant> = None;
-            let mut failures = 0;
-            while !s.load(Ordering::Relaxed) {
-                let t0 = Instant::now();
-                match run_ps() {
-                    Some(mut cur) => {
-                        failures = 0;
-                        let now = Instant::now();
-                        if let Some(pt) = prev_t {
-                            let dt = now.duration_since(pt).as_secs_f64();
-                            if dt > 0.0 {
-                                for (pid, info) in cur.iter_mut() {
-                                    if let Some(&old) = prev.get(pid) {
-                                        info.cpu_pct =
-                                            Some((info.cpu_ns.saturating_sub(old) as f64 / (dt * 1e9) * 100.0) as f32);
+        let _ = std::thread::Builder::new()
+            .name("ps".into())
+            .spawn(move || {
+                let mut prev: HashMap<i32, u64> = HashMap::new();
+                let mut prev_t: Option<Instant> = None;
+                let mut failures = 0;
+                while !s.load(Ordering::Relaxed) {
+                    let t0 = Instant::now();
+                    match run_ps() {
+                        Some(mut cur) => {
+                            failures = 0;
+                            let now = Instant::now();
+                            if let Some(pt) = prev_t {
+                                let dt = now.duration_since(pt).as_secs_f64();
+                                if dt > 0.0 {
+                                    for (pid, info) in cur.iter_mut() {
+                                        if let Some(&old) = prev.get(pid) {
+                                            info.cpu_pct = Some(
+                                                (info.cpu_ns.saturating_sub(old) as f64
+                                                    / (dt * 1e9)
+                                                    * 100.0)
+                                                    as f32,
+                                            );
+                                        }
                                     }
                                 }
                             }
+                            prev = cur.iter().map(|(p, i)| (*p, i.cpu_ns)).collect();
+                            prev_t = Some(now);
+                            if let Ok(mut g) = l.lock() {
+                                *g = cur;
+                            }
                         }
-                        prev = cur.iter().map(|(p, i)| (*p, i.cpu_ns)).collect();
-                        prev_t = Some(now);
-                        if let Ok(mut g) = l.lock() {
-                            *g = cur;
+                        None => {
+                            failures += 1;
+                            if failures > 10 {
+                                break;
+                            }
                         }
                     }
-                    None => {
-                        failures += 1;
-                        if failures > 10 {
-                            break;
-                        }
+                    // ps costs ~20 ms per run, so never run it more often than every 2 s.
+                    let iv = Duration::from_millis(interval_ms.load(Ordering::Relaxed).max(2000));
+                    while t0.elapsed() < iv && !s.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(50));
                     }
                 }
-                // ps costs ~20 ms per run, so never run it more often than every 2 s.
-                let iv = Duration::from_millis(interval_ms.load(Ordering::Relaxed).max(2000));
-                while t0.elapsed() < iv && !s.load(Ordering::Relaxed) {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-            }
-        });
+            });
         Self { latest, stop }
     }
 
@@ -103,7 +109,9 @@ fn run_ps() -> Option<HashMap<i32, PsInfo>> {
         loop {
             match child.try_wait() {
                 Ok(Some(_)) => break,
-                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(5))
+                }
                 _ => {
                     let _ = child.kill();
                     break;
@@ -123,11 +131,17 @@ pub fn parse_ps(out: &str) -> HashMap<i32, PsInfo> {
     let mut map = HashMap::new();
     for line in out.lines() {
         let mut it = line.split_whitespace();
-        let (Some(pid), Some(time), Some(rss), Some(vsz)) = (it.next(), it.next(), it.next(), it.next()) else {
+        let (Some(pid), Some(time), Some(rss), Some(vsz)) =
+            (it.next(), it.next(), it.next(), it.next())
+        else {
             continue;
         };
-        let Ok(pid) = pid.parse::<i32>() else { continue };
-        let Some(cpu_ns) = parse_cpu_time(time) else { continue };
+        let Ok(pid) = pid.parse::<i32>() else {
+            continue;
+        };
+        let Some(cpu_ns) = parse_cpu_time(time) else {
+            continue;
+        };
         let state = it.next().and_then(|s| s.chars().next()).unwrap_or('?');
         map.insert(
             pid,

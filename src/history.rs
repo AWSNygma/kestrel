@@ -12,7 +12,10 @@ pub struct Series {
 
 impl Series {
     pub fn new(cap: usize) -> Self {
-        Self { data: VecDeque::with_capacity(cap.min(4096)), cap }
+        Self {
+            data: VecDeque::with_capacity(cap.min(4096)),
+            cap,
+        }
     }
     pub fn push(&mut self, v: f64) {
         if self.data.len() == self.cap {
@@ -36,7 +39,11 @@ impl Series {
         self.data.iter().skip(skip).copied()
     }
     pub fn avg(&self) -> f64 {
-        if self.data.is_empty() { 0.0 } else { self.data.iter().sum::<f64>() / self.data.len() as f64 }
+        if self.data.is_empty() {
+            0.0
+        } else {
+            self.data.iter().sum::<f64>() / self.data.len() as f64
+        }
     }
 }
 
@@ -100,7 +107,9 @@ impl SysHistory {
         self.cpu_user.push(s.cpu.user as f64);
         self.cpu_sys.push(s.cpu.system as f64);
         if self.cores.len() != s.cpu.cores.len() {
-            self.cores = (0..s.cpu.cores.len()).map(|_| Series::new(SYS_CAP)).collect();
+            self.cores = (0..s.cpu.cores.len())
+                .map(|_| Series::new(SYS_CAP))
+                .collect();
         }
         for (h, c) in self.cores.iter_mut().zip(&s.cpu.cores) {
             h.push(c.usage as f64);
@@ -148,12 +157,17 @@ pub struct ProcHistory {
 
 impl ProcHistory {
     pub fn new() -> Self {
-        Self { map: HashMap::new() }
+        Self {
+            map: HashMap::new(),
+        }
     }
 
     pub fn push(&mut self, s: &Snapshot) {
         for p in &s.processes {
-            let e = self.map.entry(p.pid).or_insert_with(|| ProcHist::new(p.start_time));
+            let e = self
+                .map
+                .entry(p.pid)
+                .or_insert_with(|| ProcHist::new(p.start_time));
             if e.start != p.start_time {
                 *e = ProcHist::new(p.start_time);
             }
@@ -177,7 +191,16 @@ impl ProcHistory {
 impl ProcHist {
     fn new(start: u64) -> Self {
         let s = || Series::new(PROC_CAP);
-        Self { start, cpu: s(), mem: s(), power: s(), disk: s(), net: s(), gpu: s(), seen_seq: 0 }
+        Self {
+            start,
+            cpu: s(),
+            mem: s(),
+            power: s(),
+            disk: s(),
+            net: s(),
+            gpu: s(),
+            seen_seq: 0,
+        }
     }
 }
 

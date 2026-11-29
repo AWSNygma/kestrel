@@ -42,7 +42,13 @@ pub fn sysctl_bytes_by_name(name: &str) -> Option<Vec<u8>> {
     let mut size = 0usize;
     // SAFETY: size query with null buffer.
     let rc = unsafe {
-        libc::sysctlbyname(cname.as_ptr(), std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0)
+        libc::sysctlbyname(
+            cname.as_ptr(),
+            std::ptr::null_mut(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
     };
     if rc != 0 || size == 0 || size > 1 << 20 {
         return None;

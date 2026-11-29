@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use ratatui::crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind};
+use ratatui::crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
+};
 use ratatui::crossterm::execute;
 
 use app::{App, StartOptions, Tab};
@@ -120,7 +122,8 @@ fn main() -> Result<()> {
     }
 
     let tab = Tab::by_name(&cli.tab).with_context(|| format!("unknown tab '{}'", cli.tab))?;
-    let preset = Preset::by_name(&cli.view).with_context(|| format!("unknown view '{}'", cli.view))?;
+    let preset =
+        Preset::by_name(&cli.view).with_context(|| format!("unknown view '{}'", cli.view))?;
     let sort = match &cli.sort {
         Some(s) => Some(parse_sort(s).with_context(|| format!("unknown sort column '{s}'"))?),
         None => None,
@@ -133,8 +136,19 @@ fn main() -> Result<()> {
         ViewMode::Flat
     };
     let mono = cli.mono || std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
-    let theme = if mono { ui::theme::Theme::mono() } else { ui::theme::Theme::dark() };
-    let start = StartOptions { tab, preset, sort, mode, filter: cli.filter.clone(), theme };
+    let theme = if mono {
+        ui::theme::Theme::mono()
+    } else {
+        ui::theme::Theme::dark()
+    };
+    let start = StartOptions {
+        tab,
+        preset,
+        sort,
+        mode,
+        filter: cli.filter.clone(),
+        theme,
+    };
     run_tui(opts, start)
 }
 
@@ -144,7 +158,9 @@ fn run_json(opts: Options, stream: bool, count: Option<u64>) -> Result<()> {
     let stdout = std::io::stdout();
     loop {
         let msg = handle.rx.recv().context("collector stopped")?;
-        let CollectorMsg::Snapshot(s) = msg else { continue };
+        let CollectorMsg::Snapshot(s) = msg else {
+            continue;
+        };
         // The first published snapshot already has deltas (the collector primes itself).
         // Wait one more for sensor data in one-shot mode.
         if !stream && s.sensors.is_none() && n < 2 {
@@ -212,7 +228,9 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
                 }
                 Ok(CollectorMsg::Info(i)) => app.info = *i,
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => bail!("data collector stopped unexpectedly"),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    bail!("data collector stopped unexpectedly")
+                }
             }
         }
         // Status messages expire; redraw occasionally so they disappear.

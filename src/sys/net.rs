@@ -46,14 +46,22 @@ impl NetCollector {
     }
 
     pub fn helper_alive(&self) -> bool {
-        self.helper.as_ref().is_some_and(|h| h.alive.load(Ordering::Relaxed))
+        self.helper
+            .as_ref()
+            .is_some_and(|h| h.alive.load(Ordering::Relaxed))
     }
 
     pub fn sample(&mut self) -> NetStats {
         let now = Instant::now();
-        let dt = self.last.map(|l| now.duration_since(l).as_secs_f64()).unwrap_or(0.0);
+        let dt = self
+            .last
+            .map(|l| now.duration_since(l).as_secs_f64())
+            .unwrap_or(0.0);
         let addrs = interface_addresses();
-        let mut stats = NetStats { per_process: self.helper_alive(), ..Default::default() };
+        let mut stats = NetStats {
+            per_process: self.helper_alive(),
+            ..Default::default()
+        };
         let mut next = HashMap::new();
 
         let mut mib = [libc::CTL_NET, libc::PF_ROUTE, 0, 0, libc::NET_RT_IFLIST2, 0];
@@ -62,7 +70,8 @@ impl NetCollector {
         let mut off = 0usize;
         while off + std::mem::size_of::<libc::if_msghdr>() <= len {
             // SAFETY: bounds checked above; read_unaligned tolerates alignment.
-            let hdr: libc::if_msghdr = unsafe { std::ptr::read_unaligned(buf[off..].as_ptr() as *const _) };
+            let hdr: libc::if_msghdr =
+                unsafe { std::ptr::read_unaligned(buf[off..].as_ptr() as *const _) };
             let msglen = hdr.ifm_msglen as usize;
             if msglen == 0 || off + msglen > len {
                 break;
@@ -71,10 +80,16 @@ impl NetCollector {
                 && msglen >= std::mem::size_of::<libc::if_msghdr2>()
             {
                 // SAFETY: message is at least sizeof(if_msghdr2).
-                let h2: libc::if_msghdr2 = unsafe { std::ptr::read_unaligned(buf[off..].as_ptr() as *const _) };
+                let h2: libc::if_msghdr2 =
+                    unsafe { std::ptr::read_unaligned(buf[off..].as_ptr() as *const _) };
                 let name = if_name(h2.ifm_index as u32);
                 let d = h2.ifm_data;
-                let c = IfCounters { rx: d.ifi_ibytes, tx: d.ifi_obytes, rxp: d.ifi_ipackets, txp: d.ifi_opackets };
+                let c = IfCounters {
+                    rx: d.ifi_ibytes,
+                    tx: d.ifi_obytes,
+                    rxp: d.ifi_ipackets,
+                    txp: d.ifi_opackets,
+                };
                 let mut iface = Interface {
                     name: name.clone(),
                     up: h2.ifm_flags & libc::IFF_UP != 0,
@@ -105,7 +120,9 @@ impl NetCollector {
         self.prev = next;
         self.last = Some(now);
         stats.interfaces.sort_by(|a, b| {
-            (b.rx_total + b.tx_total).cmp(&(a.rx_total + a.tx_total)).then(a.name.cmp(&b.name))
+            (b.rx_total + b.tx_total)
+                .cmp(&(a.rx_total + a.tx_total))
+                .then(a.name.cmp(&b.name))
         });
         stats
     }
@@ -113,9 +130,11 @@ impl NetCollector {
 
 /// Virtual interfaces whose traffic is already counted on a physical one.
 fn counts_toward_total(name: &str) -> bool {
-    !["lo", "utun", "gif", "stf", "bridge", "anpi", "ipsec", "awdl", "llw", "ap"]
-        .iter()
-        .any(|p| name.starts_with(p))
+    ![
+        "lo", "utun", "gif", "stf", "bridge", "anpi", "ipsec", "awdl", "llw", "ap",
+    ]
+    .iter()
+    .any(|p| name.starts_with(p))
 }
 
 fn if_name(index: u32) -> String {
@@ -126,7 +145,9 @@ fn if_name(index: u32) -> String {
         return format!("if{index}");
     }
     // SAFETY: NUL-terminated on success.
-    unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned()
+    unsafe { CStr::from_ptr(buf.as_ptr()) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn interface_addresses() -> HashMap<String, Vec<String>> {
@@ -145,7 +166,9 @@ fn interface_addresses() -> HashMap<String, Vec<String>> {
             continue;
         }
         // SAFETY: valid C string.
-        let name = unsafe { CStr::from_ptr(ifa.ifa_name) }.to_string_lossy().into_owned();
+        let name = unsafe { CStr::from_ptr(ifa.ifa_name) }
+            .to_string_lossy()
+            .into_owned();
         // SAFETY: ifa_addr non-null.
         let family = unsafe { (*ifa.ifa_addr).sa_family } as c_int;
         let addr = match family {
@@ -192,49 +215,63 @@ impl NettopHelper {
         let alive = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
         let (l, a, s) = (latest.clone(), alive.clone(), stop.clone());
-        let _ = std::thread::Builder::new().name("nettop".into()).spawn(move || {
-            let mut prev: HashMap<i32, (u64, u64)> = HashMap::new();
-            let mut prev_t: Option<Instant> = None;
-            let mut failures = 0u32;
-            while !s.load(Ordering::Relaxed) {
-                let t0 = Instant::now();
-                match run_nettop_once() {
-                    Some(cur) => {
-                        failures = 0;
-                        let now = Instant::now();
-                        let dt = prev_t.map(|t| now.duration_since(t).as_secs_f64()).unwrap_or(0.0);
-                        let mut out = HashMap::with_capacity(cur.len());
-                        for (&pid, &(rx, tx)) in &cur {
-                            let mut np = NetProc { rx_total: rx, tx_total: tx, ..Default::default() };
-                            if let Some(&(prx, ptx)) = prev.get(&pid).filter(|_| dt > 0.0) {
-                                np.rx_rate = delta(rx, prx) as f64 / dt;
-                                np.tx_rate = delta(tx, ptx) as f64 / dt;
+        let _ = std::thread::Builder::new()
+            .name("nettop".into())
+            .spawn(move || {
+                let mut prev: HashMap<i32, (u64, u64)> = HashMap::new();
+                let mut prev_t: Option<Instant> = None;
+                let mut failures = 0u32;
+                while !s.load(Ordering::Relaxed) {
+                    let t0 = Instant::now();
+                    match run_nettop_once() {
+                        Some(cur) => {
+                            failures = 0;
+                            let now = Instant::now();
+                            let dt = prev_t
+                                .map(|t| now.duration_since(t).as_secs_f64())
+                                .unwrap_or(0.0);
+                            let mut out = HashMap::with_capacity(cur.len());
+                            for (&pid, &(rx, tx)) in &cur {
+                                let mut np = NetProc {
+                                    rx_total: rx,
+                                    tx_total: tx,
+                                    ..Default::default()
+                                };
+                                if let Some(&(prx, ptx)) = prev.get(&pid).filter(|_| dt > 0.0) {
+                                    np.rx_rate = delta(rx, prx) as f64 / dt;
+                                    np.tx_rate = delta(tx, ptx) as f64 / dt;
+                                }
+                                out.insert(pid, np);
                             }
-                            out.insert(pid, np);
+                            prev = cur;
+                            prev_t = Some(now);
+                            if let Ok(mut g) = l.lock() {
+                                *g = out;
+                            }
+                            a.store(true, Ordering::Relaxed);
                         }
-                        prev = cur;
-                        prev_t = Some(now);
-                        if let Ok(mut g) = l.lock() {
-                            *g = out;
+                        None => {
+                            failures += 1;
+                            a.store(false, Ordering::Relaxed);
+                            if failures > 10 {
+                                break; // give up: nettop missing or broken
+                            }
                         }
-                        a.store(true, Ordering::Relaxed);
                     }
-                    None => {
-                        failures += 1;
-                        a.store(false, Ordering::Relaxed);
-                        if failures > 10 {
-                            break; // give up: nettop missing or broken
-                        }
+                    let iv = Duration::from_millis(
+                        interval_ms.load(Ordering::Relaxed).clamp(500, 60_000),
+                    );
+                    while t0.elapsed() < iv && !s.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(50));
                     }
                 }
-                let iv = Duration::from_millis(interval_ms.load(Ordering::Relaxed).clamp(500, 60_000));
-                while t0.elapsed() < iv && !s.load(Ordering::Relaxed) {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-            }
-            a.store(false, Ordering::Relaxed);
-        });
-        Self { latest, alive, stop }
+                a.store(false, Ordering::Relaxed);
+            });
+        Self {
+            latest,
+            alive,
+            stop,
+        }
     }
 }
 
@@ -271,7 +308,9 @@ fn run_nettop_once() -> Option<HashMap<i32, (u64, u64)>> {
         loop {
             match child.try_wait() {
                 Ok(Some(_)) => break,
-                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(5))
+                }
                 _ => {
                     let _ = child.kill();
                     break;
@@ -301,7 +340,10 @@ mod tests {
 
     #[test]
     fn nettop_lines() {
-        assert_eq!(parse_nettop_line("apsd.380,5836953,8271406,"), Some((380, 5836953, 8271406)));
+        assert_eq!(
+            parse_nettop_line("apsd.380,5836953,8271406,"),
+            Some((380, 5836953, 8271406))
+        );
         assert_eq!(parse_nettop_line("com.apple.foo.12,1,2,"), Some((12, 1, 2)));
         assert_eq!(parse_nettop_line("weird,name.5,3,4,"), Some((5, 3, 4)));
         assert_eq!(parse_nettop_line(",bytes_in,bytes_out,"), None);

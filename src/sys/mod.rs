@@ -15,9 +15,9 @@ pub mod system;
 pub mod types;
 pub mod util;
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use types::*;
@@ -55,7 +55,9 @@ impl Collector {
             gpu: gpu::GpuCollector::new(),
             net: net::NetCollector::new(opts.per_process_net, interval.clone()),
             disk: disk::DiskCollector::new(),
-            sensors: opts.sensors.then(|| sensors::SensorThread::spawn(interval.clone())),
+            sensors: opts
+                .sensors
+                .then(|| sensors::SensorThread::spawn(interval.clone())),
             // Only needed when we can't read other users' processes directly.
             ps: (!info.is_root).then(|| psfill::PsHelper::spawn(interval)),
             info,
@@ -80,8 +82,9 @@ impl Collector {
         let net_pids = self.net.per_process();
         let disk = guard("disk", &mut warnings, || self.disk.sample());
         let ps_info = self.ps.as_ref().map(|p| p.latest()).unwrap_or_default();
-        let (processes, totals) =
-            guard("processes", &mut warnings, || self.procs.sample(&net_pids, &gpu_pids, &ps_info));
+        let (processes, totals) = guard("processes", &mut warnings, || {
+            self.procs.sample(&net_pids, &gpu_pids, &ps_info)
+        });
 
         // Battery changes slowly; read it every 5th sample.
         if self.battery_tick % 5 == 0 {
@@ -103,7 +106,10 @@ impl Collector {
         }
 
         let now = Instant::now();
-        let dt = self.last.map(|l| now.duration_since(l).as_secs_f64()).unwrap_or(0.0);
+        let dt = self
+            .last
+            .map(|l| now.duration_since(l).as_secs_f64())
+            .unwrap_or(0.0);
         let self_cpu = util::self_cpu_ns();
         let self_cpu_pct = if dt > 0.0 {
             (util::delta(self_cpu, self.last_self_cpu) as f64 / (dt * 1e9) * 100.0) as f32
@@ -167,12 +173,20 @@ impl CollectorHandle {
         let paused = Arc::new(AtomicBool::new(false));
         let refresh_now = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
-        let (iv, pz, rn, st) = (interval_ms.clone(), paused.clone(), refresh_now.clone(), stop.clone());
+        let (iv, pz, rn, st) = (
+            interval_ms.clone(),
+            paused.clone(),
+            refresh_now.clone(),
+            stop.clone(),
+        );
         let thread = std::thread::Builder::new()
             .name("collector".into())
             .spawn(move || {
                 let mut c = Collector::new(&opts, iv.clone());
-                if tx.send(CollectorMsg::Info(Box::new(c.info.clone()))).is_err() {
+                if tx
+                    .send(CollectorMsg::Info(Box::new(c.info.clone())))
+                    .is_err()
+                {
                     return;
                 }
                 // Prime deltas, then deliver the first real sample quickly.
@@ -203,7 +217,14 @@ impl CollectorHandle {
                 }
             })
             .expect("failed to spawn collector thread");
-        Self { rx, interval_ms, paused, refresh_now, stop, thread: Some(thread) }
+        Self {
+            rx,
+            interval_ms,
+            paused,
+            refresh_now,
+            stop,
+            thread: Some(thread),
+        }
     }
 }
 
@@ -213,6 +234,55 @@ impl Drop for CollectorHandle {
         // Joining lets sub-collectors clean up (e.g. kill the nettop helper).
         if let Some(t) = self.thread.take() {
             let _ = t.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+    use std::collections::HashMap;
+
+    /// `cargo test --release bench_collectors -- --nocapture --ignored`
+    #[test]
+    #[ignore]
+    fn bench_collectors() {
+        let info = system::system_info();
+        let mut cpu = system::CpuCollector::new(&info);
+        let mut mem = system::MemCollector::new(&info);
+        let mut procs = procs::ProcCollector::new();
+        let mut gpu = gpu::GpuCollector::new();
+        let mut net = net::NetCollector::new(false, Arc::new(AtomicU64::new(1000)));
+        let mut disk = disk::DiskCollector::new();
+        let e = HashMap::new();
+        let ps = HashMap::new();
+        for round in 0..3 {
+            let t = Instant::now();
+            cpu.sample();
+            let a = t.elapsed();
+            mem.sample();
+            let b = t.elapsed();
+            let (_, g) = gpu.sample();
+            let c = t.elapsed();
+            net.sample();
+            let d = t.elapsed();
+            disk.sample();
+            let e2 = t.elapsed();
+            procs.sample(&e, &g, &ps);
+            let f = t.elapsed();
+            let _ = battery::sample();
+            let g2 = t.elapsed();
+            println!(
+                "round {round}: cpu {:?} mem {:?} gpu {:?} net {:?} disk {:?} procs {:?} battery {:?}",
+                a,
+                b - a,
+                c - b,
+                d - c,
+                e2 - d,
+                f - e2,
+                g2 - f
+            );
+            std::thread::sleep(Duration::from_millis(300));
         }
     }
 }

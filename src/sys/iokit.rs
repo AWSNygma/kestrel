@@ -87,7 +87,8 @@ fn convert(obj: &CFType, depth: usize) -> Option<Value> {
     if tid == CFNumber::type_id() {
         let n = obj.downcast::<CFNumber>()?;
         // SAFETY: n is a valid CFNumber.
-        if unsafe { core_foundation_sys::number::CFNumberIsFloatType(n.as_concrete_TypeRef()) } != 0 {
+        if unsafe { core_foundation_sys::number::CFNumberIsFloatType(n.as_concrete_TypeRef()) } != 0
+        {
             n.to_f64().map(Value::Float)
         } else {
             n.to_i64().map(Value::Int)
@@ -113,7 +114,8 @@ fn convert(obj: &CFType, depth: usize) -> Option<Value> {
         Some(Value::Array(out))
     } else if tid == CFDictionary::<CFType, CFType>::type_id() {
         // SAFETY: type id verified; get rule retains for the wrapper's lifetime.
-        let d: CFDictionary<CFType, CFType> = unsafe { CFDictionary::wrap_under_get_rule(obj.as_CFTypeRef() as _) };
+        let d: CFDictionary<CFType, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(obj.as_CFTypeRef() as _) };
         let (keys, values) = d.get_keys_and_values();
         let mut out = BTreeMap::new();
         for (k, v) in keys.into_iter().zip(values) {
@@ -121,7 +123,9 @@ fn convert(obj: &CFType, depth: usize) -> Option<Value> {
             // retains them for the lifetime of the wrapper.
             let k = unsafe { CFType::wrap_under_get_rule(k) };
             let v = unsafe { CFType::wrap_under_get_rule(v) };
-            let Some(key) = k.downcast::<CFString>() else { continue };
+            let Some(key) = k.downcast::<CFString>() else {
+                continue;
+            };
             if let Some(val) = convert(&v, depth + 1) {
                 out.insert(key.to_string(), val);
             }
@@ -169,9 +173,8 @@ impl Entry {
     pub fn properties(&self) -> Option<Value> {
         let mut dict: CFMutableDictionaryRef = std::ptr::null_mut();
         // SAFETY: out-pointer is valid; on success dict is +1 retained.
-        let kr = unsafe {
-            IORegistryEntryCreateCFProperties(self.0, &mut dict, kCFAllocatorDefault, 0)
-        };
+        let kr =
+            unsafe { IORegistryEntryCreateCFProperties(self.0, &mut dict, kCFAllocatorDefault, 0) };
         if kr != KERN_SUCCESS || dict.is_null() {
             return None;
         }
@@ -223,7 +226,9 @@ fn drain(it: io_iterator_t) -> Vec<Entry> {
 
 /// All services matching an IOKit class name.
 pub fn services(class: &str) -> Vec<Entry> {
-    let Ok(cname) = CString::new(class) else { return Vec::new() };
+    let Ok(cname) = CString::new(class) else {
+        return Vec::new();
+    };
     // SAFETY: valid C string; the returned dictionary is consumed by
     // IOServiceGetMatchingServices.
     let matching = unsafe { IOServiceMatching(cname.as_ptr()) };

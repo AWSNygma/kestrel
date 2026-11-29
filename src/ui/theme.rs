@@ -104,7 +104,9 @@ impl Theme {
         if self.mono {
             Style::default().add_modifier(Modifier::REVERSED)
         } else {
-            Style::default().bg(self.selected_bg).add_modifier(Modifier::BOLD)
+            Style::default()
+                .bg(self.selected_bg)
+                .add_modifier(Modifier::BOLD)
         }
     }
 
@@ -112,7 +114,9 @@ impl Theme {
         if self.mono {
             Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
         } else {
-            Style::default().bg(self.header_bg).add_modifier(Modifier::BOLD)
+            Style::default()
+                .bg(self.header_bg)
+                .add_modifier(Modifier::BOLD)
         }
     }
 

@@ -206,7 +206,9 @@ pub const IO_MAIN_PORT_DEFAULT: u32 = 0;
 
 #[link(name = "IOKit", kind = "framework")]
 unsafe extern "C" {
-    pub fn IOServiceMatching(name: *const c_char) -> core_foundation_sys::dictionary::CFMutableDictionaryRef;
+    pub fn IOServiceMatching(
+        name: *const c_char,
+    ) -> core_foundation_sys::dictionary::CFMutableDictionaryRef;
     pub fn IOServiceGetMatchingServices(
         main_port: u32,
         matching: core_foundation_sys::dictionary::CFDictionaryRef,
@@ -267,7 +269,8 @@ pub fn rd_i8(buf: &[u8], off: usize) -> i8 {
 }
 #[inline]
 pub fn rd_u16(buf: &[u8], off: usize) -> u16 {
-    buf.get(off..off + 2).map_or(0, |b| u16::from_ne_bytes([b[0], b[1]]))
+    buf.get(off..off + 2)
+        .map_or(0, |b| u16::from_ne_bytes([b[0], b[1]]))
 }
 #[inline]
 pub fn rd_u32(buf: &[u8], off: usize) -> u32 {

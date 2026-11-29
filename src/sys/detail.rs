@@ -59,7 +59,10 @@ pub struct ProcDetail {
 }
 
 pub fn inspect(pid: i32, with_env: bool) -> ProcDetail {
-    let mut d = ProcDetail { pid, ..Default::default() };
+    let mut d = ProcDetail {
+        pid,
+        ..Default::default()
+    };
     let tb = super::util::timebase();
     d.cwd = cwd(pid);
     d.fds = list_fds(pid);
@@ -80,7 +83,8 @@ pub fn inspect(pid: i32, with_env: bool) -> ProcDetail {
         });
     }
     if d.fds.is_empty() && d.threads.is_empty() {
-        d.error = Some("access denied (process owned by another user; run with sudo for details)".into());
+        d.error =
+            Some("access denied (process owned by another user; run with sudo for details)".into());
     }
     d
 }
@@ -89,7 +93,13 @@ fn cwd(pid: i32) -> Option<String> {
     let mut buf = vec![0u8; SIZEOF_PROC_VNODEPATHINFO];
     // SAFETY: buffer of the struct's size.
     let n = unsafe {
-        proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, buf.as_mut_ptr() as *mut c_void, buf.len() as c_int)
+        proc_pidinfo(
+            pid,
+            PROC_PIDVNODEPATHINFO,
+            0,
+            buf.as_mut_ptr() as *mut c_void,
+            buf.len() as c_int,
+        )
     };
     if n as usize != SIZEOF_PROC_VNODEPATHINFO {
         return None;
@@ -105,7 +115,13 @@ fn list_fds(pid: i32) -> Vec<OpenFd> {
         return Vec::new();
     }
     let cap = need as usize / std::mem::size_of::<proc_fdinfo>() + 32;
-    let mut fds = vec![proc_fdinfo { proc_fd: 0, proc_fdtype: 0 }; cap];
+    let mut fds = vec![
+        proc_fdinfo {
+            proc_fd: 0,
+            proc_fdtype: 0
+        };
+        cap
+    ];
     // SAFETY: buffer of cap entries.
     let n = unsafe {
         proc_pidinfo(
@@ -128,7 +144,13 @@ fn list_fds(pid: i32) -> Vec<OpenFd> {
             PROX_FDTYPE_VNODE => {
                 // SAFETY: buffer sized for vnode_fdinfowithpath.
                 let r = unsafe {
-                    proc_pidfdinfo(pid, f.proc_fd, PROC_PIDFDVNODEPATHINFO, vbuf.as_mut_ptr() as *mut c_void, vbuf.len() as c_int)
+                    proc_pidfdinfo(
+                        pid,
+                        f.proc_fd,
+                        PROC_PIDFDVNODEPATHINFO,
+                        vbuf.as_mut_ptr() as *mut c_void,
+                        vbuf.len() as c_int,
+                    )
                 };
                 let path = if r as usize == SIZEOF_VNODE_FDINFOWITHPATH {
                     rd_cstr(&vbuf, VNODE_PATH_OFFSET, 1024)
@@ -140,9 +162,19 @@ fn list_fds(pid: i32) -> Vec<OpenFd> {
             PROX_FDTYPE_SOCKET => {
                 // SAFETY: buffer sized for socket_fdinfo.
                 let r = unsafe {
-                    proc_pidfdinfo(pid, f.proc_fd, PROC_PIDFDSOCKETINFO, sbuf.as_mut_ptr() as *mut c_void, sbuf.len() as c_int)
+                    proc_pidfdinfo(
+                        pid,
+                        f.proc_fd,
+                        PROC_PIDFDSOCKETINFO,
+                        sbuf.as_mut_ptr() as *mut c_void,
+                        sbuf.len() as c_int,
+                    )
                 };
-                let desc = if r as usize == SIZEOF_SOCKET_FDINFO { describe_socket(&sbuf) } else { "socket".into() };
+                let desc = if r as usize == SIZEOF_SOCKET_FDINFO {
+                    describe_socket(&sbuf)
+                } else {
+                    "socket".into()
+                };
                 (FdKind::Socket, desc)
             }
             PROX_FDTYPE_PIPE => (FdKind::Pipe, "pipe".into()),
@@ -155,7 +187,11 @@ fn list_fds(pid: i32) -> Vec<OpenFd> {
             PROX_FDTYPE_NEXUS => (FdKind::Other("nexus".into()), "skywalk nexus".into()),
             t => (FdKind::Other(format!("type{t}")), String::new()),
         };
-        out.push(OpenFd { fd: f.proc_fd, kind, description });
+        out.push(OpenFd {
+            fd: f.proc_fd,
+            kind,
+            description,
+        });
     }
     out
 }
@@ -187,7 +223,13 @@ fn describe_socket(buf: &[u8]) -> String {
             let fport = u16::from_be(rd_i32(buf, INSI_FPORT) as u16);
             let laddr = read_ip(buf, INSI_LADDR, v4);
             let faddr = read_ip(buf, INSI_FADDR, v4);
-            let proto = if kind == SOCKINFO_TCP { "TCP" } else if stype == libc::SOCK_DGRAM { "UDP" } else { "IP" };
+            let proto = if kind == SOCKINFO_TCP {
+                "TCP"
+            } else if stype == libc::SOCK_DGRAM {
+                "UDP"
+            } else {
+                "IP"
+            };
             let fmt = |a: IpAddr, p: u16| match a {
                 IpAddr::V6(_) => format!("[{a}]:{p}"),
                 IpAddr::V4(_) => format!("{a}:{p}"),
@@ -204,7 +246,11 @@ fn describe_socket(buf: &[u8]) -> String {
         SOCKINFO_UN => {
             // sockaddr_un: len, family, path
             let path = rd_cstr(buf, UNSI_ADDR + 2, 104);
-            if path.is_empty() { "unix socket".into() } else { format!("unix {path}") }
+            if path.is_empty() {
+                "unix socket".into()
+            } else {
+                format!("unix {path}")
+            }
         }
         _ => match family {
             libc::AF_UNIX => "unix socket".into(),
@@ -238,7 +284,13 @@ fn list_threads(pid: i32) -> Vec<ThreadInfo> {
     let mut ids = vec![0u64; 4096];
     // SAFETY: buffer of 4096 u64 thread ids.
     let n = unsafe {
-        proc_pidinfo(pid, PROC_PIDLISTTHREADS, 0, ids.as_mut_ptr() as *mut c_void, (ids.len() * 8) as c_int)
+        proc_pidinfo(
+            pid,
+            PROC_PIDLISTTHREADS,
+            0,
+            ids.as_mut_ptr() as *mut c_void,
+            (ids.len() * 8) as c_int,
+        )
     };
     if n <= 0 {
         return Vec::new();
@@ -249,7 +301,15 @@ fn list_threads(pid: i32) -> Vec<ThreadInfo> {
     for &tid in &ids {
         let mut ti = std::mem::MaybeUninit::<proc_threadinfo>::zeroed();
         // SAFETY: buffer is a proc_threadinfo.
-        let r = unsafe { proc_pidinfo(pid, PROC_PIDTHREADINFO, tid, ti.as_mut_ptr() as *mut c_void, size) };
+        let r = unsafe {
+            proc_pidinfo(
+                pid,
+                PROC_PIDTHREADINFO,
+                tid,
+                ti.as_mut_ptr() as *mut c_void,
+                size,
+            )
+        };
         if r != size {
             continue;
         }
@@ -274,7 +334,11 @@ fn list_threads(pid: i32) -> Vec<ThreadInfo> {
             priority: ti.pth_curpri,
         });
     }
-    out.sort_by(|a, b| b.cpu_pct.partial_cmp(&a.cpu_pct).unwrap_or(std::cmp::Ordering::Equal));
+    out.sort_by(|a, b| {
+        b.cpu_pct
+            .partial_cmp(&a.cpu_pct)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     out
 }
 

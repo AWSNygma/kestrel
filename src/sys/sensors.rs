@@ -20,16 +20,24 @@ impl SensorThread {
         let error = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
         let (l, e, s) = (latest.clone(), error.clone(), stop.clone());
-        let _ = std::thread::Builder::new().name("sensors".into()).spawn(move || {
-            // macmon can panic on unexpected hardware; contain it.
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&l, &e, &s, &interval_ms)));
-            if result.is_err() {
-                if let Ok(mut e) = e.lock() {
-                    *e = Some("sensor sampler crashed; power/temperature data disabled".into());
+        let _ = std::thread::Builder::new()
+            .name("sensors".into())
+            .spawn(move || {
+                // macmon can panic on unexpected hardware; contain it.
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    run(&l, &e, &s, &interval_ms)
+                }));
+                if result.is_err() {
+                    if let Ok(mut e) = e.lock() {
+                        *e = Some("sensor sampler crashed; power/temperature data disabled".into());
+                    }
                 }
-            }
-        });
-        Self { latest, error, stop }
+            });
+        Self {
+            latest,
+            error,
+            stop,
+        }
     }
 
     pub fn latest(&self) -> Option<Sensors> {
@@ -107,15 +115,27 @@ fn convert(m: &macmon::Metrics) -> Sensors {
         fans: m
             .fans
             .iter()
-            .map(|f| Fan { name: f.name.clone(), rpm: f.rpm, max_rpm: f.max_rpm })
+            .map(|f| Fan {
+                name: f.name.clone(),
+                rpm: f.rpm,
+                max_rpm: f.max_rpm,
+            })
             .collect(),
         tiers: m
             .cpu_tiers
             .iter()
-            .map(|t| TierFreq { label: t.label.clone(), freq_mhz: t.freq_mhz, active_pct: t.active_ratio * 100.0 })
+            .map(|t| TierFreq {
+                label: t.label.clone(),
+                freq_mhz: t.freq_mhz,
+                active_pct: t.active_ratio * 100.0,
+            })
             .collect(),
         gpu_freq_mhz: m.gpu_freq_mhz,
         gpu_active_pct: m.gpu_active_ratio * 100.0,
-        core_freqs: m.cpu_tiers.iter().flat_map(|t| t.cores.iter().map(|c| c.freq_mhz)).collect(),
+        core_freqs: m
+            .cpu_tiers
+            .iter()
+            .flat_map(|t| t.cores.iter().map(|c| c.freq_mhz))
+            .collect(),
     }
 }

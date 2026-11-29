@@ -42,6 +42,7 @@ struct Prev {
     start_us: u64,
     counters: Counters,
     gpu_ns: Option<u64>,
+    fds: Option<u32>,
 }
 
 /// Per-process network counters provided by the nettop helper.
@@ -70,7 +71,9 @@ pub struct ProcCollector {
 
 impl ProcCollector {
     pub fn new() -> Self {
-        let argmax = util::sysctl_int("kern.argmax").unwrap_or(1 << 20).clamp(4096, 4 << 20) as usize;
+        let argmax = util::sysctl_int("kern.argmax")
+            .unwrap_or(1 << 20)
+            .clamp(4096, 4 << 20) as usize;
         Self {
             prev: HashMap::new(),
             statics: HashMap::new(),
@@ -82,7 +85,13 @@ impl ProcCollector {
             tick: 0,
             kinfo_buf: Vec::new(),
             args_buf: vec![0; argmax],
-            fd_buf: vec![proc_fdinfo { proc_fd: 0, proc_fdtype: 0 }; 1024],
+            fd_buf: vec![
+                proc_fdinfo {
+                    proc_fd: 0,
+                    proc_fdtype: 0
+                };
+                1024
+            ],
             argmax,
         }
     }
@@ -109,7 +118,10 @@ impl ProcCollector {
     ) -> (Vec<Process>, Totals) {
         let now = Instant::now();
         let now_unix_us = util::unix_now_ms() * 1000;
-        let dt = self.last.map(|l| now.duration_since(l).as_secs_f64()).unwrap_or(0.0);
+        let dt = self
+            .last
+            .map(|l| now.duration_since(l).as_secs_f64())
+            .unwrap_or(0.0);
         self.tick += 1;
 
         let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL, 0];
@@ -152,7 +164,10 @@ impl ProcCollector {
             let key = (pid, start_us);
             let needs_refresh = match self.statics.get(&key) {
                 None => true,
-                Some(s) => self.tick.saturating_sub(s.refreshed_tick) >= 15 && (pid as u64 + self.tick) % 15 == 0,
+                Some(s) => {
+                    self.tick.saturating_sub(s.refreshed_tick) >= 15
+                        && (pid as u64 + self.tick) % 15 == 0
+                }
             };
             if needs_refresh {
                 let info = self.load_static(pid, &comm);
@@ -198,8 +213,10 @@ impl ProcCollector {
             if let Some(ti) = &ti {
                 c.faults = ti.pti_faults.max(0) as u64;
                 c.csw = ti.pti_csw.max(0) as u64;
-                c.syscalls = ti.pti_syscalls_mach.max(0) as u64 + ti.pti_syscalls_unix.max(0) as u64;
-                c.msgs = ti.pti_messages_sent.max(0) as u64 + ti.pti_messages_received.max(0) as u64;
+                c.syscalls =
+                    ti.pti_syscalls_mach.max(0) as u64 + ti.pti_syscalls_unix.max(0) as u64;
+                c.msgs =
+                    ti.pti_messages_sent.max(0) as u64 + ti.pti_messages_received.max(0) as u64;
                 p.threads = Some(ti.pti_threadnum.max(0) as u32);
                 p.running_threads = Some(ti.pti_numrunning.max(0) as u32);
                 p.mem_virtual = Some(ti.pti_virtual_size);
@@ -213,8 +230,13 @@ impl ProcCollector {
                 }
                 totals.threads += ti.pti_threadnum.max(0) as u64;
             }
+            // Counting fds costs a syscall per process; refresh each process every 3rd sample.
+            let prev = self.prev.remove(&pid).filter(|pr| pr.start_us == start_us);
             if !p.restricted {
-                p.open_files = self.count_fds(pid);
+                p.open_files = match &prev {
+                    Some(pr) if pr.fds.is_some() && (self.tick + pid as u64) % 3 != 0 => pr.fds,
+                    _ => self.count_fds(pid),
+                };
             }
 
             p.state = match p_stat {
@@ -231,11 +253,16 @@ impl ProcCollector {
             // Rates against the previous sample (or the process lifetime if it
             // started during the last interval).
             let gpu_ns = gpu.get(&pid).copied();
-            let prev = self.prev.remove(&pid).filter(|pr| pr.start_us == start_us);
             let (base, span) = match &prev {
                 Some(pr) if dt > 0.0 => (Some((pr.counters, pr.gpu_ns)), dt),
-                None if self.last.is_some() && start_us >= self.last_unix_us && now_unix_us > start_us => {
-                    (Some((Counters::default(), Some(0))), (now_unix_us - start_us) as f64 / 1e6)
+                None if self.last.is_some()
+                    && start_us >= self.last_unix_us
+                    && now_unix_us > start_us =>
+                {
+                    (
+                        Some((Counters::default(), Some(0))),
+                        (now_unix_us - start_us) as f64 / 1e6,
+                    )
                 }
                 _ => (None, 0.0),
             };
@@ -247,12 +274,16 @@ impl ProcCollector {
                 if ru.is_some() {
                     let cpu_d = delta(c.cpu_mach, b.cpu_mach);
                     if cpu_d > 0 {
-                        p.perf_core_share =
-                            Some((delta(c.ptime_mach, b.ptime_mach) as f64 / cpu_d as f64).min(1.0) as f32);
+                        p.perf_core_share = Some(
+                            (delta(c.ptime_mach, b.ptime_mach) as f64 / cpu_d as f64).min(1.0)
+                                as f32,
+                        );
                     }
                     let cyc = delta(c.cycles, b.cycles);
                     if cyc > 10_000 {
-                        p.ipc = Some((delta(c.instructions, b.instructions) as f64 / cyc as f64) as f32);
+                        p.ipc = Some(
+                            (delta(c.instructions, b.instructions) as f64 / cyc as f64) as f32,
+                        );
                     }
                     let wait_ns = self.mach_to_ns(delta(c.runnable_mach, b.runnable_mach)) as f64;
                     p.cpu_wait_pct = Some((wait_ns / (span * 1e9) * 100.0) as f32);
@@ -269,7 +300,8 @@ impl ProcCollector {
                     p.mach_msgs_rate = Some(delta(c.msgs, b.msgs) as f64 / span);
                 }
                 if let (Some(g), Some(bg)) = (gpu_ns, b_gpu) {
-                    p.gpu_pct = Some((delta(g, bg) as f64 / (span * 1e9) * 100.0).min(100.0) as f32);
+                    p.gpu_pct =
+                        Some((delta(g, bg) as f64 / (span * 1e9) * 100.0).min(100.0) as f32);
                 }
             }
             p.gpu_time_ns = gpu_ns;
@@ -303,7 +335,15 @@ impl ProcCollector {
             if p.state == ProcState::Running {
                 totals.running += 1;
             }
-            seen.insert(pid, Prev { start_us, counters: c, gpu_ns });
+            seen.insert(
+                pid,
+                Prev {
+                    start_us,
+                    counters: c,
+                    gpu_ns,
+                    fds: p.open_files,
+                },
+            );
             out.push(p);
         }
 
@@ -312,7 +352,8 @@ impl ProcCollector {
         // Drop cached static info for processes that are gone.
         if self.tick % 30 == 0 {
             let prev = &self.prev;
-            self.statics.retain(|(pid, start), _| prev.get(pid).is_some_and(|p| p.start_us == *start));
+            self.statics
+                .retain(|(pid, start), _| prev.get(pid).is_some_and(|p| p.start_us == *start));
         }
         self.last = Some(now);
         self.last_unix_us = now_unix_us;
@@ -333,7 +374,11 @@ impl ProcCollector {
             comm.to_string()
         };
         let command = if args.is_empty() {
-            if path.is_empty() { comm.to_string() } else { path.clone() }
+            if path.is_empty() {
+                comm.to_string()
+            } else {
+                path.clone()
+            }
         } else {
             args.join(" ")
         };
@@ -386,7 +431,13 @@ impl ProcCollector {
             let bytes = (self.fd_buf.len() * std::mem::size_of::<proc_fdinfo>()) as c_int;
             // SAFETY: buffer of `bytes` bytes.
             let n = unsafe {
-                proc_pidinfo(pid, PROC_PIDLISTFDS, 0, self.fd_buf.as_mut_ptr() as *mut c_void, bytes)
+                proc_pidinfo(
+                    pid,
+                    PROC_PIDLISTFDS,
+                    0,
+                    self.fd_buf.as_mut_ptr() as *mut c_void,
+                    bytes,
+                )
             };
             if n <= 0 {
                 return None;
@@ -398,7 +449,13 @@ impl ProcCollector {
             if new_len == self.fd_buf.len() {
                 return Some((n as usize / std::mem::size_of::<proc_fdinfo>()) as u32);
             }
-            self.fd_buf.resize(new_len, proc_fdinfo { proc_fd: 0, proc_fdtype: 0 });
+            self.fd_buf.resize(
+                new_len,
+                proc_fdinfo {
+                    proc_fd: 0,
+                    proc_fdtype: 0,
+                },
+            );
         }
         None
     }
@@ -433,13 +490,22 @@ pub fn parse_procargs(buf: &[u8]) -> Vec<String> {
 
 /// Environment variables from KERN_PROCARGS2 (only for processes we own).
 pub fn proc_env(pid: i32) -> Vec<String> {
-    let argmax = util::sysctl_int("kern.argmax").unwrap_or(1 << 20).clamp(4096, 4 << 20) as usize;
+    let argmax = util::sysctl_int("kern.argmax")
+        .unwrap_or(1 << 20)
+        .clamp(4096, 4 << 20) as usize;
     let mut buf = vec![0u8; argmax];
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size = argmax;
     // SAFETY: buffer of `size` bytes.
     let rc = unsafe {
-        libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr() as *mut c_void, &mut size, std::ptr::null_mut(), 0)
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            3,
+            buf.as_mut_ptr() as *mut c_void,
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
     };
     if rc != 0 || size < 4 {
         return Vec::new();
@@ -472,11 +538,22 @@ pub fn proc_env(pid: i32) -> Vec<String> {
     env
 }
 
+/// Flavor to request; drops to V4 on kernels that predate V6 (macOS < 14).
+static RUSAGE_FLAVOR: std::sync::atomic::AtomicI32 =
+    std::sync::atomic::AtomicI32::new(RUSAGE_INFO_V6);
+
 pub fn rusage(pid: i32) -> Option<rusage_info_v6> {
+    use std::sync::atomic::Ordering;
     let mut ru = std::mem::MaybeUninit::<rusage_info_v6>::zeroed();
-    // SAFETY: buffer is a rusage_info_v6.
-    let rc = unsafe { proc_pid_rusage(pid, RUSAGE_INFO_V6, ru.as_mut_ptr() as *mut c_void) };
+    let flavor = RUSAGE_FLAVOR.load(Ordering::Relaxed);
+    // SAFETY: the buffer is a zeroed rusage_info_v6, a superset of older flavors.
+    let rc = unsafe { proc_pid_rusage(pid, flavor, ru.as_mut_ptr() as *mut c_void) };
     if rc != 0 {
+        let err = std::io::Error::last_os_error().raw_os_error();
+        if err == Some(libc::EINVAL) && flavor == RUSAGE_INFO_V6 {
+            RUSAGE_FLAVOR.store(RUSAGE_INFO_V4, Ordering::Relaxed);
+            return rusage(pid);
+        }
         return None;
     }
     // SAFETY: initialised by the kernel.
@@ -487,7 +564,15 @@ pub fn taskinfo(pid: i32) -> Option<libc::proc_taskinfo> {
     let mut ti = std::mem::MaybeUninit::<libc::proc_taskinfo>::zeroed();
     let size = std::mem::size_of::<libc::proc_taskinfo>() as c_int;
     // SAFETY: buffer is a proc_taskinfo.
-    let n = unsafe { proc_pidinfo(pid, PROC_PIDTASKINFO, 0, ti.as_mut_ptr() as *mut c_void, size) };
+    let n = unsafe {
+        proc_pidinfo(
+            pid,
+            PROC_PIDTASKINFO,
+            0,
+            ti.as_mut_ptr() as *mut c_void,
+            size,
+        )
+    };
     if n != size {
         return None;
     }
@@ -510,7 +595,15 @@ fn lookup_user(uid: u32) -> Option<String> {
     let mut buf = vec![0 as libc::c_char; 4096];
     let mut result: *mut libc::passwd = std::ptr::null_mut();
     // SAFETY: valid buffers; result points into pwd on success.
-    let rc = unsafe { libc::getpwuid_r(uid, pwd.as_mut_ptr(), buf.as_mut_ptr(), buf.len(), &mut result) };
+    let rc = unsafe {
+        libc::getpwuid_r(
+            uid,
+            pwd.as_mut_ptr(),
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut result,
+        )
+    };
     if rc != 0 || result.is_null() {
         return None;
     }
@@ -528,7 +621,10 @@ mod tests {
         let mut b = Vec::new();
         b.extend_from_slice(&2i32.to_ne_bytes());
         b.extend_from_slice(b"/bin/ls\0\0\0\0ls\0-la\0HOME=/x\0\0");
-        assert_eq!(parse_procargs(&b), vec!["ls".to_string(), "-la".to_string()]);
+        assert_eq!(
+            parse_procargs(&b),
+            vec!["ls".to_string(), "-la".to_string()]
+        );
     }
 
     #[test]

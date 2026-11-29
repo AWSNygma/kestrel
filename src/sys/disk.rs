@@ -28,17 +28,27 @@ pub struct DiskCollector {
 
 impl DiskCollector {
     pub fn new() -> Self {
-        Self { prev: HashMap::new(), last: None, volumes_cache: Vec::new(), volumes_at: None }
+        Self {
+            prev: HashMap::new(),
+            last: None,
+            volumes_cache: Vec::new(),
+            volumes_at: None,
+        }
     }
 
     pub fn sample(&mut self) -> DiskStats {
         let now = Instant::now();
-        let dt = self.last.map(|l| now.duration_since(l).as_secs_f64()).unwrap_or(0.0);
+        let dt = self
+            .last
+            .map(|l| now.duration_since(l).as_secs_f64())
+            .unwrap_or(0.0);
         let mut stats = DiskStats::default();
         let mut next = HashMap::new();
 
         for drv in iokit::services("IOBlockStorageDriver") {
-            let Some(st) = drv.property("Statistics") else { continue };
+            let Some(st) = drv.property("Statistics") else {
+                continue;
+            };
             let g = |k: &str| st.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
             let c = DiskCounters {
                 rb: g("Bytes (Read)"),
@@ -93,7 +103,10 @@ impl DiskCollector {
 
         // Volumes change rarely and statfs can stall on network mounts, so
         // refresh every 5 seconds using MNT_NOWAIT (cached values).
-        if self.volumes_at.is_none_or(|t| now.duration_since(t).as_secs() >= 5) {
+        if self
+            .volumes_at
+            .is_none_or(|t| now.duration_since(t).as_secs() >= 5)
+        {
             self.volumes_cache = volumes();
             self.volumes_at = Some(now);
         }
@@ -114,9 +127,15 @@ fn volumes() -> Vec<Volume> {
     let mut out = Vec::new();
     for s in entries {
         // SAFETY: fixed-size NUL-terminated arrays.
-        let mount = unsafe { CStr::from_ptr(s.f_mntonname.as_ptr()) }.to_string_lossy().into_owned();
-        let device = unsafe { CStr::from_ptr(s.f_mntfromname.as_ptr()) }.to_string_lossy().into_owned();
-        let fs_type = unsafe { CStr::from_ptr(s.f_fstypename.as_ptr()) }.to_string_lossy().into_owned();
+        let mount = unsafe { CStr::from_ptr(s.f_mntonname.as_ptr()) }
+            .to_string_lossy()
+            .into_owned();
+        let device = unsafe { CStr::from_ptr(s.f_mntfromname.as_ptr()) }
+            .to_string_lossy()
+            .into_owned();
+        let fs_type = unsafe { CStr::from_ptr(s.f_fstypename.as_ptr()) }
+            .to_string_lossy()
+            .into_owned();
         let flags = s.f_flags as i32;
         let dont_browse = flags & libc::MNT_DONTBROWSE != 0;
         if matches!(fs_type.as_str(), "devfs" | "autofs" | "nullfs") {
