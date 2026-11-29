@@ -1,0 +1,212 @@
+//! Data collection. A dedicated thread samples everything on a fixed interval
+//! and publishes immutable `Snapshot`s; the UI never blocks on collection.
+
+pub mod battery;
+pub mod detail;
+pub mod disk;
+pub mod ffi;
+pub mod gpu;
+pub mod iokit;
+pub mod net;
+pub mod procs;
+pub mod sensors;
+pub mod system;
+pub mod types;
+pub mod util;
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+pub use types::*;
+
+pub struct Options {
+    pub interval_ms: u64,
+    pub per_process_net: bool,
+    pub sensors: bool,
+}
+
+pub struct Collector {
+    pub info: SystemInfo,
+    cpu: system::CpuCollector,
+    mem: system::MemCollector,
+    procs: procs::ProcCollector,
+    gpu: gpu::GpuCollector,
+    net: net::NetCollector,
+    disk: disk::DiskCollector,
+    sensors: Option<sensors::SensorThread>,
+    seq: u64,
+    last: Option<Instant>,
+    last_self_cpu: u64,
+    battery_tick: u64,
+    battery: Option<Battery>,
+}
+
+impl Collector {
+    pub fn new(opts: &Options, interval: Arc<AtomicU64>) -> Self {
+        let info = system::system_info();
+        Self {
+            cpu: system::CpuCollector::new(&info),
+            mem: system::MemCollector::new(&info),
+            procs: procs::ProcCollector::new(),
+            gpu: gpu::GpuCollector::new(),
+            net: net::NetCollector::new(opts.per_process_net, interval.clone()),
+            disk: disk::DiskCollector::new(),
+            sensors: opts.sensors.then(|| sensors::SensorThread::spawn(interval)),
+            info,
+            seq: 0,
+            last: None,
+            last_self_cpu: util::self_cpu_ns(),
+            battery_tick: 0,
+            battery: None,
+        }
+    }
+
+    /// Take one full sample. Every sub-collector is isolated so a failure in
+    /// one never takes down the others.
+    pub fn sample(&mut self) -> Snapshot {
+        let t0 = Instant::now();
+        let mut warnings = Vec::new();
+
+        let cpu = guard("cpu", &mut warnings, || self.cpu.sample());
+        let mem = guard("memory", &mut warnings, || self.mem.sample());
+        let (gpu, gpu_pids) = guard("gpu", &mut warnings, || self.gpu.sample());
+        let net = guard("network", &mut warnings, || self.net.sample());
+        let net_pids = self.net.per_process();
+        let disk = guard("disk", &mut warnings, || self.disk.sample());
+        let (processes, totals) = guard("processes", &mut warnings, || self.procs.sample(&net_pids, &gpu_pids));
+
+        // Battery changes slowly; read it every 5th sample.
+        if self.battery_tick % 5 == 0 {
+            self.battery = guard("battery", &mut warnings, battery::sample);
+        }
+        self.battery_tick += 1;
+
+        let mut sensors = self.sensors.as_ref().and_then(|s| s.latest());
+        if let Some(err) = self.sensors.as_ref().and_then(|s| s.error()) {
+            warnings.push(err);
+        }
+        let mut cpu = cpu;
+        let mut gpu = gpu;
+        if let Some(s) = &mut sensors {
+            for (core, f) in cpu.cores.iter_mut().zip(s.core_freqs.iter()) {
+                core.freq_mhz = Some(*f);
+            }
+            gpu.freq_mhz = Some(s.gpu_freq_mhz);
+        }
+
+        let now = Instant::now();
+        let dt = self.last.map(|l| now.duration_since(l).as_secs_f64()).unwrap_or(0.0);
+        let self_cpu = util::self_cpu_ns();
+        let self_cpu_pct = if dt > 0.0 {
+            (util::delta(self_cpu, self.last_self_cpu) as f64 / (dt * 1e9) * 100.0) as f32
+        } else {
+            0.0
+        };
+        self.last_self_cpu = self_cpu;
+        self.last = Some(now);
+        self.seq += 1;
+
+        Snapshot {
+            timestamp_ms: util::unix_now_ms(),
+            interval_secs: dt,
+            seq: self.seq,
+            cpu,
+            mem,
+            gpu,
+            sensors,
+            net,
+            disk,
+            battery: self.battery.clone(),
+            totals,
+            processes,
+            collect_ms: t0.elapsed().as_secs_f64() * 1000.0,
+            self_cpu_pct,
+            warnings,
+        }
+    }
+}
+
+/// Run a sub-collector, converting a panic into a warning and a default value.
+fn guard<T: Default>(what: &str, warnings: &mut Vec<String>, f: impl FnOnce() -> T) -> T {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(v) => v,
+        Err(_) => {
+            warnings.push(format!("{what} collector failed this sample"));
+            T::default()
+        }
+    }
+}
+
+pub enum CollectorMsg {
+    Info(Box<SystemInfo>),
+    Snapshot(Arc<Snapshot>),
+}
+
+/// Handle to the background sampling thread.
+pub struct CollectorHandle {
+    pub rx: Receiver<CollectorMsg>,
+    pub interval_ms: Arc<AtomicU64>,
+    pub paused: Arc<AtomicBool>,
+    pub refresh_now: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl CollectorHandle {
+    pub fn spawn(opts: Options) -> Self {
+        let (tx, rx): (Sender<CollectorMsg>, _) = mpsc::channel();
+        let interval_ms = Arc::new(AtomicU64::new(opts.interval_ms.clamp(100, 60_000)));
+        let paused = Arc::new(AtomicBool::new(false));
+        let refresh_now = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (iv, pz, rn, st) = (interval_ms.clone(), paused.clone(), refresh_now.clone(), stop.clone());
+        let thread = std::thread::Builder::new()
+            .name("collector".into())
+            .spawn(move || {
+                let mut c = Collector::new(&opts, iv.clone());
+                if tx.send(CollectorMsg::Info(Box::new(c.info.clone()))).is_err() {
+                    return;
+                }
+                // Prime deltas, then deliver the first real sample quickly.
+                let _ = c.sample();
+                std::thread::sleep(Duration::from_millis(250));
+                loop {
+                    if st.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let snap = c.sample();
+                    if tx.send(CollectorMsg::Snapshot(Arc::new(snap))).is_err() {
+                        break;
+                    }
+                    let start = Instant::now();
+                    loop {
+                        if st.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        if rn.swap(false, Ordering::Relaxed) {
+                            break;
+                        }
+                        let iv = Duration::from_millis(iv.load(Ordering::Relaxed));
+                        if start.elapsed() >= iv && !pz.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                }
+            })
+            .expect("failed to spawn collector thread");
+        Self { rx, interval_ms, paused, refresh_now, stop, thread: Some(thread) }
+    }
+}
+
+impl Drop for CollectorHandle {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        // Joining lets sub-collectors clean up (e.g. kill the nettop helper).
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
