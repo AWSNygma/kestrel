@@ -459,7 +459,7 @@ impl App {
         let mut pids = vec![p.pid];
         if row.collapsed && row.members > 1 {
             if let Some(snap) = &self.snap {
-                pids = group_pids(snap, self.mode, p.pid);
+                pids = table::group_pids(snap, self.mode, p.pid);
             }
         }
         Some((p.pid, p.name.to_string(), pids))
@@ -1175,47 +1175,6 @@ impl App {
     }
 }
 
-/// Every pid in a collapsed tree branch (the process and its descendants) or
-/// app group (the app and everything it is responsible for). Never includes
-/// kestrel itself or pids 0/1.
-pub fn group_pids(snap: &Snapshot, mode: ViewMode, root: i32) -> Vec<i32> {
-    let me = std::process::id() as i32;
-    let mut out = vec![root];
-    match mode {
-        ViewMode::Apps => {
-            out.extend(
-                snap.processes
-                    .iter()
-                    .filter(|p| p.responsible_pid == root && p.pid != root)
-                    .map(|p| p.pid),
-            );
-        }
-        ViewMode::Tree => {
-            let mut children: std::collections::HashMap<i32, Vec<i32>> = Default::default();
-            for p in &snap.processes {
-                if p.pid != p.ppid {
-                    children.entry(p.ppid).or_default().push(p.pid);
-                }
-            }
-            let mut seen = HashSet::from([root]);
-            let mut i = 0;
-            while i < out.len() && out.len() < 100_000 {
-                if let Some(k) = children.get(&out[i]) {
-                    for &c in k {
-                        if seen.insert(c) {
-                            out.push(c);
-                        }
-                    }
-                }
-                i += 1;
-            }
-        }
-        ViewMode::Flat => {}
-    }
-    out.retain(|&p| p != me && !actions::is_protected(p));
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1244,12 +1203,16 @@ mod tests {
             ],
             ..Default::default()
         };
-        let mut tree = group_pids(&snap, ViewMode::Tree, 10);
+        let mut tree = table::group_pids(&snap, ViewMode::Tree, 10);
         tree.sort();
         assert_eq!(tree, vec![10, 11, 12]); // descendants, never ourselves
-        let mut apps = group_pids(&snap, ViewMode::Apps, 10);
+        let mut apps = table::group_pids(&snap, ViewMode::Apps, 10);
         apps.sort();
         assert_eq!(apps, vec![10, 11, 12, 20]);
-        assert!(group_pids(&snap, ViewMode::Tree, 1).iter().all(|&x| x > 1));
+        assert!(
+            table::group_pids(&snap, ViewMode::Tree, 1)
+                .iter()
+                .all(|&x| x > 1)
+        );
     }
 }

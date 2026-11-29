@@ -162,3 +162,9 @@ fn volumes() -> Vec<Volume> {
     }
     out
 }
+
+impl Default for DiskCollector {
+    fn default() -> Self {
+        Self::new()
+    }
+}

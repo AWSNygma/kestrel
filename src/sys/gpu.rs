@@ -75,6 +75,12 @@ fn parse_creator_pid(s: &str) -> Option<i32> {
     rest[..end].trim().parse().ok()
 }
 
+impl Default for GpuCollector {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

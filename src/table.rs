@@ -989,6 +989,47 @@ pub fn cell_text(c: Col, row: &Row, p: &Process, now_unix: u64, cpu_div: f64) ->
     }
 }
 
+/// Every pid in a collapsed tree branch (the process and its descendants) or
+/// app group (the app and everything it is responsible for). Never includes
+/// kestrel itself or pids 0/1.
+pub fn group_pids(snap: &Snapshot, mode: ViewMode, root: i32) -> Vec<i32> {
+    let me = std::process::id() as i32;
+    let mut out = vec![root];
+    match mode {
+        ViewMode::Apps => {
+            out.extend(
+                snap.processes
+                    .iter()
+                    .filter(|p| p.responsible_pid == root && p.pid != root)
+                    .map(|p| p.pid),
+            );
+        }
+        ViewMode::Tree => {
+            let mut children: HashMap<i32, Vec<i32>> = HashMap::new();
+            for p in &snap.processes {
+                if p.pid != p.ppid {
+                    children.entry(p.ppid).or_default().push(p.pid);
+                }
+            }
+            let mut seen = HashSet::from([root]);
+            let mut i = 0;
+            while i < out.len() && out.len() < 100_000 {
+                if let Some(k) = children.get(&out[i]) {
+                    for &c in k {
+                        if seen.insert(c) {
+                            out.push(c);
+                        }
+                    }
+                }
+                i += 1;
+            }
+        }
+        ViewMode::Flat => {}
+    }
+    out.retain(|&p| p != me && !crate::actions::is_protected(p));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

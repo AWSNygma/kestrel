@@ -1,6 +1,6 @@
 # kestrel
 
-A terminal resource monitor for macOS, written in Rust. It shows every running process and what each one is using (CPU, memory footprint, measured power, GPU, disk, network, wakeups, threads, open files), plus Apple Silicon power rails, temperatures, fans, frequencies, memory pressure and battery health.
+A resource monitor for macOS, written in Rust, with a desktop app (**Kestrel.app**) and a terminal UI (`kestrel`). It shows every running process and what each one is using (CPU, memory footprint, measured power, GPU, disk, network, wakeups, threads, open files), plus Apple Silicon power rails, temperatures, fans, frequencies, memory pressure and battery health.
 
 No sudo needed. Running it with sudo adds the exact counters for processes owned by other users.
 
@@ -17,6 +17,26 @@ No sudo needed. Running it with sudo adds the exact counters for processes owned
 │  7173 hivebreakers         169.0    2.74G   4.13 W  29.8   96      0B/s         - ./target/debug/hive… │
 │  5877 python3.12            99.9    9.27G   5.45 W     -   19      0B/s         - python /tmp/fea_me…  │
 ```
+
+## Desktop app
+
+![Kestrel desktop app](assets/screenshot.png)
+
+- **Click to sort by what's using the most.** The summary cards along the top (CPU, Memory, Power, GPU, Network, Disk, Energy) sort the process list by that resource when clicked. Every column header sorts too; click again to reverse.
+- **Heat bars** behind each number show at a glance which processes dominate a column.
+- **List, Tree and By App views**, search (`⌘F`), "only my processes", and a column picker with every metric listed below.
+- **Inspector panel** for the selected process: live CPU, memory, power and I/O graphs, every metric, threads, open files, network connections, CPU time by QoS class, and environment variables (hidden until you ask).
+- **Quit, Force Quit, Suspend/Resume and any signal** from the inspector or the right-click menu, always with a confirmation. On a collapsed group you can quit an app and all of its helpers at once.
+- **System page:** per-core CPU with clock speeds, memory composition and pressure, power by component, temperatures and fans, battery health, GPU, network interfaces, disks and volumes.
+
+Build and install it into `~/Applications`:
+
+```sh
+scripts/make-app.sh --install
+open ~/Applications/Kestrel.app
+```
+
+Or run it without bundling: `cargo run --release --bin kestrel-gui`.
 
 ## Features
 
@@ -56,13 +76,13 @@ No sudo needed. Running it with sudo adds the exact counters for processes owned
 Requires a Rust toolchain (1.85+). Built and tested on macOS 26 on Apple Silicon (M5 Max). Older releases back to macOS 12 and Intel Macs should work, minus power and temperature sensors on Intel, but are untested.
 
 ```sh
-cargo install --git https://github.com/AWSNygma/kestrel
-# or
-git clone https://github.com/AWSNygma/kestrel && cd kestrel && cargo build --release
-./target/release/kestrel
+git clone https://github.com/AWSNygma/kestrel && cd kestrel
+scripts/make-app.sh --install        # desktop app -> ~/Applications/Kestrel.app
+cargo build --release                # terminal UI -> ./target/release/kestrel
+# or: cargo install --git https://github.com/AWSNygma/kestrel   (installs both binaries)
 ```
 
-## Usage
+## Terminal UI usage
 
 ```
 kestrel [OPTIONS]

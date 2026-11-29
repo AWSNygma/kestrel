@@ -1,12 +1,9 @@
 //! kestrel — a deep, low-overhead resource monitor for macOS.
 
-mod actions;
+use kestrel::{actions, fmt, history, sys, table};
+
 mod app;
 mod config;
-mod fmt;
-mod history;
-mod sys;
-mod table;
 mod ui;
 
 use std::io::Write;
@@ -245,6 +242,18 @@ fn run_tui(opts: Options, start: StartOptions, save_config: bool) -> Result<()> 
     }));
 
     install_signal_handlers();
+    // crossterm's event poll spins forever on a hung-up tty (EOF reads), so a
+    // watchdog exits the process if the terminal disappears underneath us.
+    let _ = std::thread::Builder::new()
+        .name("tty-watchdog".into())
+        .spawn(|| {
+            loop {
+                std::thread::sleep(Duration::from_millis(500));
+                if tty_hung_up() {
+                    std::process::exit(0);
+                }
+            }
+        });
     let mut terminal = ratatui::init();
     let _ = execute!(std::io::stdout(), EnableMouseCapture);
     let mut app = App::new(handle, info, start);
@@ -277,10 +286,33 @@ fn install_signal_handlers() {
     }
 }
 
+/// True once the controlling terminal has gone away (window closed without
+/// SIGHUP reaching us). Without this check, polling a hung-up tty returns
+/// immediately and the event loop would spin a CPU core.
+fn tty_hung_up() -> bool {
+    // SAFETY: isatty has no preconditions.
+    let fd = if unsafe { libc::isatty(libc::STDIN_FILENO) } == 1 {
+        libc::STDIN_FILENO
+    } else {
+        libc::STDOUT_FILENO
+    };
+    let mut fds = [libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    }];
+    // SAFETY: one valid pollfd, zero timeout.
+    let n = unsafe { libc::poll(fds.as_mut_ptr(), 1, 0) };
+    n > 0 && fds[0].revents & (libc::POLLHUP | libc::POLLNVAL | libc::POLLERR) != 0
+}
+
 fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
     let mut needs_draw = true;
     let mut last_draw = Instant::now();
     loop {
+        if tty_hung_up() {
+            return Ok(());
+        }
         // Drain all pending snapshots; keep only the newest for display.
         loop {
             match app.collector.rx.try_recv() {
@@ -307,6 +339,11 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
         if event::poll(Duration::from_millis(50))? {
             // Handle a burst of events before redrawing.
             loop {
+                // A hung-up tty polls readable forever and crossterm's read
+                // would spin on EOF, so check before every read.
+                if tty_hung_up() {
+                    return Ok(());
+                }
                 match event::read()? {
                     Event::Key(k) if k.kind != KeyEventKind::Release => app.on_key(k),
                     Event::Mouse(m) => app.on_mouse(m),

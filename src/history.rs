@@ -35,6 +35,9 @@ impl Series {
     pub fn len(&self) -> usize {
         self.data.len()
     }
+    pub fn is_empty(&self) -> bool {
+        self.data.is_empty()
+    }
     /// The newest `n` values, oldest first.
     pub fn tail(&self, n: usize) -> impl Iterator<Item = f64> + '_ {
         let skip = self.data.len().saturating_sub(n);
@@ -203,6 +206,18 @@ impl ProcHist {
             gpu: s(),
             seen_seq: 0,
         }
+    }
+}
+
+impl Default for SysHistory {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Default for ProcHistory {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

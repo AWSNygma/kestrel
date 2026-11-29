@@ -612,6 +612,12 @@ fn lookup_user(uid: u32) -> Option<String> {
     Some(name.to_string_lossy().into_owned())
 }
 
+impl Default for ProcCollector {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
